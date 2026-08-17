@@ -29,7 +29,7 @@ namespace oovv_ads_control.Views.Controls
     /// </summary>
     public sealed record KeyDefinition(
         int Row, int Column, int ColumnSpan,
-        KeyKind Kind, string Normal, string? Shifted = null, bool IsLetter = false);
+        KeyKind Kind,  string Normal, string? Shifted = null, bool IsLetter = false);
 
     /// <summary>
     /// 参照 Assets/Icons/source/board.png 设计的标准 QWERTY 布局数据。
