@@ -81,7 +81,13 @@ namespace oovv_ads_control.ViewModels
             // 新增页面：在这里 Pages.Add(new XxxViewModel(_connectionManager))，需要订阅变量变化的话
             // 再传一个 _notificationService，需要按需读写变量的话再传一个 _variableService；
             // 并在 App.xaml 里给 XxxViewModel 加一条 DataTemplate 指向 XxxView。
-            Pages.Add(new DashboardViewModel(_connectionManager, _notificationService, _variableService));
+            // 顺序对应 Assets/本机HMI原型_1024x768.html 里的 NAV 数组——第一个即为进入首页后默认显示的页面。
+            Pages.Add(new InitViewModel(_connectionManager, _notificationService, _variableService));
+            Pages.Add(new RollViewModel(_connectionManager, _notificationService, _variableService));
+            Pages.Add(new EngraveViewModel(_connectionManager, _notificationService, _variableService));
+            Pages.Add(new SettingsViewModel(_connectionManager, _notificationService, _variableService));
+            Pages.Add(new DebugViewModel(_connectionManager, _notificationService, _variableService));
+            Pages.Add(new ServiceViewModel(_connectionManager, _notificationService, _variableService));
 
             CurrentPage = _connectingPage;
 

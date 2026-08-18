@@ -21,51 +21,69 @@
         <ContentControl Content="{Binding CurrentPage}"
                          Visibility="{Binding IsStartingUp, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
-        <!-- 启动完成后的主界面：常驻连接栏 + 左侧导航 + 页面内容 + 状态栏 -->
-        <Grid Margin="10" Visibility="{Binding IsStartingUp, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+        <!--
+            启动完成后的主界面：按 Assets/本机HMI原型_1024x768.html 的 #screen 结构来——
+            右侧 120px 竖向导航（贯穿全高）+ 左侧主内容区(*) / 底部消息条(70)。
+            没有连接栏：连接是 ShellViewModel.StartupConnectAsync 自动完成的（Release 下连不上进不了这里），
+            断线重连状态的变化本来就会写进 Messages，正好用底部消息条展示，不用单独的状态栏。
+        -->
+        <Grid Background="{StaticResource BgBrush}" Visibility="{Binding IsStartingUp, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="120" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="70" />
             </Grid.RowDefinitions>
 
-            <!-- 常驻连接栏 -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-                <TextBlock Text="AmsNetId：" VerticalAlignment="Center" />
-                <TextBox Text="{Binding NetId, UpdateSourceTrigger=PropertyChanged}" Width="140" Margin="4,0" IsEnabled="{Binding IsConnected, Converter={StaticResource InverseBooleanConverter}}" />
-                <TextBlock Text="Port：" VerticalAlignment="Center" Margin="10,0,0,0" />
-                <TextBox Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="4,0" IsEnabled="{Binding IsConnected, Converter={StaticResource InverseBooleanConverter}}" />
-                <Button Content="连接" Command="{Binding ConnectCommand}" Width="80" Margin="10,0,0,0" />
-                <Button Content="断开" Command="{Binding DisconnectCommand}" Width="80" Margin="6,0,0,0" />
-            </StackPanel>
+            <!-- 主内容区：页头 + 页体 -->
+            <Grid Grid.Row="0" Grid.Column="0" Margin="16,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-            <!-- 左侧导航 + 右侧页面内容 -->
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Row="0" Text="{Binding CurrentPage.Title}" Foreground="{StaticResource TextBrush}"
+                           FontSize="20" Margin="0,0,0,10" />
 
-                <ListBox Grid.Column="0"
-                          ItemsSource="{Binding Pages}"
-                          SelectedItem="{Binding CurrentPage}"
-                          DisplayMemberPath="Title"
-                          IsEnabled="{Binding IsConnected}"
-                          Margin="0,0,10,0" />
-
-                <Border Grid.Column="1" BorderBrush="LightGray" BorderThickness="1">
-                    <ContentControl Content="{Binding CurrentPage}" Margin="10" />
-                </Border>
+                <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" />
             </Grid>
 
-            <!-- 常驻状态栏 -->
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
-                <TextBlock Text="连接状态：" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding ConnectionStateText}" VerticalAlignment="Center" FontWeight="Bold" Margin="4,0,20,0" />
-                <TextBlock Text="PLC 状态：" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding AdsStateText}" VerticalAlignment="Center" FontWeight="Bold" Margin="4,0,20,0" />
-                <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" Foreground="Gray" />
-            </StackPanel>
+            <!-- 底部消息条：复用 ShellViewModel.Messages（连接状态变化等消息都会滚动到这里） -->
+            <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+                <!-- ScrollViewer 负责裁剪：Messages 会持续累积，没有它消息条会撑破 70px 的行高溢出到别的区域上 -->
+                <ScrollViewer VerticalScrollBarVisibility="Hidden" Margin="14,6">
+                    <ItemsControl ItemsSource="{Binding Messages}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+
+            <!-- 右侧导航：6 个页面按 Pages 顺序均分整列高度 -->
+            <Border Grid.Column="1" Grid.RowSpan="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
+                <ListBox ItemsSource="{Binding Pages}"
+                         SelectedItem="{Binding CurrentPage}"
+                         ItemContainerStyle="{StaticResource NavListBoxItemStyle}"
+                         IsEnabled="{Binding IsConnected}"
+                         BorderThickness="0" Background="Transparent">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="6" Columns="1" />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Title}" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
         </Grid>
     </Grid>
 </Window>

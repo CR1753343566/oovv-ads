@@ -1,0 +1,11 @@
+<UserControl x:Class="oovv_ads_control.Views.Pages.RollView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d">
+    <Grid>
+        <TextBlock Text="版辊尺寸页面（骨架占位，待填充）" Foreground="{StaticResource MutedBrush}"
+                   FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
+</UserControl>

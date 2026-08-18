@@ -13,6 +13,25 @@
         <converters:BoolToStringConverter x:Key="BoolToStringConverter" />
 
         <!--
+            HMI 配色方案：对应 Assets/本机HMI原型_1024x768.html 里 :root 的 CSS 变量，
+            后续各页面填充内容时统一引用这些画刷，不要在页面里各自写死颜色值。
+        -->
+        <SolidColorBrush x:Key="BgBrush" Color="#0E1317" />
+        <SolidColorBrush x:Key="SurfaceBrush" Color="#161D24" />
+        <SolidColorBrush x:Key="Surface2Brush" Color="#1E2831" />
+        <SolidColorBrush x:Key="LineBrush" Color="#2A343E" />
+        <SolidColorBrush x:Key="TextBrush" Color="#E6EDF3" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#7D8B99" />
+        <SolidColorBrush x:Key="CopperBrush" Color="#C67B48" />
+        <SolidColorBrush x:Key="CopperLoBrush" Color="#8A4F2C" />
+        <SolidColorBrush x:Key="CopperHiBrush" Color="#E3A672" />
+        <SolidColorBrush x:Key="SetBrush" Color="#56A8E0" />
+        <SolidColorBrush x:Key="RunBrush" Color="#3FB984" />
+        <SolidColorBrush x:Key="WarnBrush" Color="#E8A13A" />
+        <SolidColorBrush x:Key="FaultBrush" Color="#E5484D" />
+        <SolidColorBrush x:Key="PinkBrush" Color="#E86AA6" />
+
+        <!--
             全局图标资源方案：Button.Content 直接写图标的 pack URI 字符串（比如 "/Assets/Icons/clear.png"），
             套上这个 ContentTemplate 就会被渲染成图标，而不是显示文字。跟 Button 具体用哪个 Style（大小/间距）无关，
             两者独立叠加：Style="{StaticResource XxxButtonStyle}" ContentTemplate="{StaticResource IconContentTemplate}"。
@@ -28,6 +47,24 @@
         </DataTemplate>
         <DataTemplate DataType="{x:Type pageVm:ConnectingViewModel}">
             <pageViews:ConnectingView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type pageVm:InitViewModel}">
+            <pageViews:InitView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type pageVm:RollViewModel}">
+            <pageViews:RollView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type pageVm:EngraveViewModel}">
+            <pageViews:EngraveView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type pageVm:SettingsViewModel}">
+            <pageViews:SettingsView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type pageVm:DebugViewModel}">
+            <pageViews:DebugView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type pageVm:ServiceViewModel}">
+            <pageViews:ServiceView />
         </DataTemplate>
 
         <!--
@@ -53,6 +90,35 @@
             <Setter Property="MinHeight" Value="48" />
             <Setter Property="Padding" Value="10,8" />
             <Setter Property="FontSize" Value="16" />
+        </Style>
+
+        <!--
+            右侧导航专用样式：只应用在 MainWindow 的导航 ListBox 上，不动上面那条全局隐式 ListBoxItem 样式
+            （项目里其它地方如果以后用到普通 ListBox，不该被这套深色导航外观影响）。
+            对应原型 .navitem / .navitem.active 的效果：选中项左侧 3px 铜色竖线 + 背景变浅。
+        -->
+        <Style x:Key="NavListBoxItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Border" Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="{StaticResource LineBrush}">
+                            <Grid>
+                                <Rectangle x:Name="ActiveBar" Width="3" HorizontalAlignment="Left" Fill="{StaticResource CopperBrush}" Visibility="Collapsed" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Border" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Application.Resources>
 </Application>
