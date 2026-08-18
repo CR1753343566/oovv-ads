@@ -4,8 +4,317 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d">
+    <!--
+        对应 Assets/本机HMI原型_1024x768.html 的 pInit()：X/Y/Z 三轴一行三列，每列自上而下是
+        轴名 / 数值区(固定两行高度，Z 只用一行，另一行占位隐藏保证三列图示横向对齐) / 轴图示 /
+        初始化按钮(红=未初始化,绿=已初始化) / 点动按钮行(原型里本来就没有 onclick，这里同样不接命令)；
+        下方居中"三轴回零位"大按钮 + 解锁状态提示；再叠一层 toast 提示条对应原型的 toast()。
+    -->
+    <UserControl.Resources>
+        <Style x:Key="AxisPanelStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="12" />
+        </Style>
+
+        <Style x:Key="AxisStatBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Height" Value="84" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+
+        <Style x:Key="AxisFigureBorderStyle" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Height" Value="88" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Background">
+                <Setter.Value>
+                    <RadialGradientBrush Center="0.5,0.3" GradientOrigin="0.5,0.3" RadiusX="0.9" RadiusY="0.9">
+                        <GradientStop Color="#182029" Offset="0" />
+                        <GradientStop Color="#10161C" Offset="1" />
+                    </RadialGradientBrush>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="InitAxisButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="56" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+
+        <Style x:Key="JogButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="56" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+
+        <Style x:Key="AxisHeadTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        </Style>
+
+        <Style x:Key="StatLabelStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+        </Style>
+
+        <Style x:Key="StatValueStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource SetBrush}" />
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
-        <TextBlock Text="初始化页面（骨架占位，待填充）" Foreground="{StaticResource MutedBrush}"
-                   FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 三轴：X / Y / Z -->
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ===== X 轴（小车/轴向）===== -->
+            <Border Grid.Column="0" Margin="0,0,7,0" Style="{StaticResource AxisPanelStyle}">
+                <StackPanel>
+                    <TextBlock Text="X 轴（小车/轴向）" Style="{StaticResource AxisHeadTextStyle}" />
+
+                    <Border Style="{StaticResource AxisStatBorderStyle}">
+                        <StackPanel VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="速度" Style="{StaticResource StatLabelStyle}" />
+                                <TextBlock Grid.Column="1" Text="0.00 m/min" Style="{StaticResource StatValueStyle}" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="位置" Style="{StaticResource StatLabelStyle}" />
+                                <TextBlock Grid.Column="1" Text="100.05 mm" Style="{StaticResource StatValueStyle}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 轴图示：导轨 + 小车 + 左右双向箭头 -->
+                    <Border Style="{StaticResource AxisFigureBorderStyle}">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas Width="120" Height="70">
+                                <Rectangle Canvas.Left="20" Canvas.Top="46" Width="80" Height="4" RadiusX="2" RadiusY="2" Fill="#4A545E" />
+                                <Rectangle Canvas.Left="44" Canvas.Top="30" Width="32" Height="16" RadiusX="3" RadiusY="3">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#E3A672" Offset="0" />
+                                            <GradientStop Color="#8A4F2C" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                                <Ellipse Canvas.Left="48" Canvas.Top="44" Width="8" Height="8" Fill="#8B97A3" />
+                                <Ellipse Canvas.Left="64" Canvas.Top="44" Width="8" Height="8" Fill="#8B97A3" />
+                                <Line X1="30" Y1="22" X2="90" Y2="22" Stroke="{StaticResource CopperHiBrush}" StrokeThickness="2" />
+                                <Polyline Points="37,18 30,22 37,26" Stroke="{StaticResource CopperHiBrush}" StrokeThickness="1.5" />
+                                <Polyline Points="83,18 90,22 83,26" Stroke="{StaticResource CopperHiBrush}" StrokeThickness="1.5" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <Button Style="{StaticResource InitAxisButtonStyle}"
+                            Command="{Binding InitAxisCommand}" CommandParameter="X"
+                            Content="{Binding IsXInitialized, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
+                            Background="{Binding IsXInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
+                            BorderBrush="{Binding IsXInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
+                            Foreground="{Binding IsXInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="◀ 左移" />
+                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="右移 ▶" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Y 轴（主轴旋转）===== -->
+            <Border Grid.Column="1" Margin="7,0,7,0" Style="{StaticResource AxisPanelStyle}">
+                <StackPanel>
+                    <TextBlock Text="Y 轴（主轴旋转）" Style="{StaticResource AxisHeadTextStyle}" />
+
+                    <Border Style="{StaticResource AxisStatBorderStyle}">
+                        <StackPanel VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="线速度" Style="{StaticResource StatLabelStyle}" />
+                                <TextBlock Grid.Column="1" Text="8.0 m/s" Style="{StaticResource StatValueStyle}" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="转速" Style="{StaticResource StatLabelStyle}" />
+                                <TextBlock Grid.Column="1" Text="300.75 r/min" Style="{StaticResource StatValueStyle}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 轴图示：辊身 + 两端轴头 + 旋转箭头 -->
+                    <Border Style="{StaticResource AxisFigureBorderStyle}">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas Width="120" Height="70">
+                                <Rectangle Canvas.Left="24" Canvas.Top="34" Width="24" Height="6" Fill="#4A545E" />
+                                <Rectangle Canvas.Left="72" Canvas.Top="34" Width="24" Height="6" Fill="#4A545E" />
+                                <Rectangle Canvas.Left="42" Canvas.Top="22" Width="36" Height="30" RadiusX="6" RadiusY="6">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#E3A672" Offset="0" />
+                                            <GradientStop Color="#C67B48" Offset="0.5" />
+                                            <GradientStop Color="#8A4F2C" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                                <Path Data="M60,10 A14,14 0 1 1 47,18" Stroke="{StaticResource RunBrush}" StrokeThickness="2" />
+                                <Polygon Points="47,10 47,20 56,15" Fill="{StaticResource RunBrush}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <Button Style="{StaticResource InitAxisButtonStyle}"
+                            Command="{Binding InitAxisCommand}" CommandParameter="Y"
+                            Content="{Binding IsYInitialized, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
+                            Background="{Binding IsYInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
+                            BorderBrush="{Binding IsYInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
+                            Foreground="{Binding IsYInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="⟲ 正转" />
+                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="反转 ⟳" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Z 轴（焦点/进给）===== -->
+            <Border Grid.Column="2" Margin="7,0,0,0" Style="{StaticResource AxisPanelStyle}">
+                <StackPanel>
+                    <TextBlock Text="Z 轴（焦点/进给）" Style="{StaticResource AxisHeadTextStyle}" />
+
+                    <!-- 只有一项数值，第二行留空占位，保证三列图示/按钮横向对齐（对应原型 one()） -->
+                    <Border Style="{StaticResource AxisStatBorderStyle}">
+                        <StackPanel VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="位置" Style="{StaticResource StatLabelStyle}" />
+                                <TextBlock Grid.Column="1" Text="207.53 mm" Style="{StaticResource StatValueStyle}" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0" Opacity="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="·" Style="{StaticResource StatLabelStyle}" />
+                                <TextBlock Grid.Column="1" Text="·" Style="{StaticResource StatValueStyle}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 轴图示：焦点头 + 下移箭头 + 辊面 -->
+                    <Border Style="{StaticResource AxisFigureBorderStyle}">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas Width="120" Height="70">
+                                <Rectangle Canvas.Left="48" Canvas.Top="10" Width="24" Height="20" RadiusX="3" RadiusY="3" Fill="#8B97A3" />
+                                <Line X1="60" Y1="30" X2="60" Y2="44" Stroke="{StaticResource FaultBrush}" StrokeThickness="2" />
+                                <Line X1="60" Y1="30" X2="60" Y2="44" Stroke="{StaticResource SetBrush}" StrokeThickness="2" />
+                                <Line X1="55" Y1="39" X2="60" Y2="45" Stroke="{StaticResource SetBrush}" StrokeThickness="2" />
+                                <Line X1="65" Y1="39" X2="60" Y2="45" Stroke="{StaticResource SetBrush}" StrokeThickness="2" />
+                                <Rectangle Canvas.Left="30" Canvas.Top="50" Width="60" Height="14" RadiusX="4" RadiusY="4">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#E3A672" Offset="0" />
+                                            <GradientStop Color="#8A4F2C" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <Button Style="{StaticResource InitAxisButtonStyle}"
+                            Command="{Binding InitAxisCommand}" CommandParameter="Z"
+                            Content="{Binding IsZInitialized, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
+                            Background="{Binding IsZInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
+                            BorderBrush="{Binding IsZInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
+                            Foreground="{Binding IsZInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="↑ 后退" />
+                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="前进 ↓" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 回零 + 解锁提示（对应原型 .homebar / .hint） -->
+        <StackPanel Grid.Row="1" HorizontalAlignment="Center">
+            <Button Height="56" MinWidth="260" FontSize="16" FontWeight="Bold" BorderThickness="0"
+                    HorizontalAlignment="Center" Margin="0,0,0,10"
+                    Background="{StaticResource SetBrush}" Foreground="#06121C"
+                    Content="H · 三轴回零位" Command="{Binding HomeCommand}" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock Text="初始化红→绿方可解锁其它功能；单独初始化 X/Y 需先初始化 Z。"
+                           Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                <TextBlock Text="{Binding UnlockStatusText}" Margin="8,0,0,0" FontSize="12" FontWeight="Bold"
+                           Foreground="{Binding IsUnlocked, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- toast 提示条（对应原型 #toast），叠在两行内容之上、居中偏下 -->
+        <Border Grid.Row="0" Grid.RowSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,50"
+                Background="{StaticResource RunBrush}" CornerRadius="10" Padding="20,10"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <TextBlock Text="{Binding ToastMessage}" Foreground="#06120C" FontWeight="Bold" FontSize="14" />
+        </Border>
     </Grid>
 </UserControl>

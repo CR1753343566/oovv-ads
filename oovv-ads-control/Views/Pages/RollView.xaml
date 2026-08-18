@@ -4,8 +4,152 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d">
+    <!--
+        对应 Assets/本机HMI原型_1024x768.html 的 pRoll()：900x380 的版辊示意图（Viewbox 等比缩放，
+        内部坐标照抄原型 SVG），10 个字段气泡按原型 ROLL_FIELDS 的 x/y/w/h 原样叠在图上——
+        红色=手动输入(点击弹 NumericInputDialog)，绿色=自动检测(只读)。下方图例 + 检测按钮行。
+    -->
+    <UserControl.Resources>
+        <LinearGradientBrush x:Key="RollCopperBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E3A672" Offset="0" />
+            <GradientStop Color="#C67B48" Offset="0.5" />
+            <GradientStop Color="#8A4F2C" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="RollSteelBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#8B97A3" Offset="0" />
+            <GradientStop Color="#4A545E" Offset="1" />
+        </LinearGradientBrush>
+
+        <!-- 字段气泡的公共外观：Width/Height/Canvas.Left/Top 在各自实例上单独设置，颜色按 IsManual 二选一 -->
+        <Style x:Key="RollFieldButtonStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="2" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="{Binding IsManual, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E5484D|#3FB984'}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="#D9141A20" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding DisplayText}" FontSize="14" FontFamily="Consolas"
+                                           HorizontalAlignment="Center" Margin="0,2,0,0"
+                                           Foreground="{Binding IsManual, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#3FB984'}" />
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsManual}" Value="False">
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                    <Setter Property="Focusable" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
-        <TextBlock Text="版辊尺寸页面（骨架占位，待填充）" Foreground="{StaticResource MutedBrush}"
-                   FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 版辊示意图（rollstage） -->
+        <Border Grid.Row="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,10">
+            <Border.Background>
+                <RadialGradientBrush Center="0.5,0.2" GradientOrigin="0.5,0.2" RadiusX="0.9" RadiusY="0.9">
+                    <GradientStop Color="#182029" Offset="0" />
+                    <GradientStop Color="#10161C" Offset="1" />
+                </RadialGradientBrush>
+            </Border.Background>
+            <Viewbox Stretch="Uniform" Margin="10">
+                <Canvas Width="900" Height="380">
+                    <!-- 两端轴(缩短) -->
+                    <Rectangle Canvas.Left="152" Canvas.Top="182" Width="56" Height="16" Fill="{StaticResource RollSteelBrush}" />
+                    <Rectangle Canvas.Left="692" Canvas.Top="182" Width="56" Height="16" Fill="{StaticResource RollSteelBrush}" />
+                    <!-- 卡盘/轴头 -->
+                    <Rectangle Canvas.Left="126" Canvas.Top="156" Width="34" Height="68" RadiusX="4" RadiusY="4" Fill="{StaticResource RollSteelBrush}" />
+                    <Rectangle Canvas.Left="740" Canvas.Top="156" Width="34" Height="68" RadiusX="4" RadiusY="4" Fill="{StaticResource RollSteelBrush}" />
+                    <!-- 辊身 + 左端面 -->
+                    <Rectangle Canvas.Left="200" Canvas.Top="120" Width="500" Height="140" RadiusX="12" RadiusY="12" Fill="{StaticResource RollCopperBrush}" />
+                    <Ellipse Canvas.Left="186" Canvas.Top="120" Width="28" Height="140" Fill="#8A4F2C" />
+                    <!-- 版长标注线 -->
+                    <Line X1="200" Y1="100" X2="700" Y2="100" Stroke="{StaticResource MutedBrush}" StrokeThickness="1" />
+                    <Line X1="200" Y1="96" X2="200" Y2="104" Stroke="{StaticResource MutedBrush}" StrokeThickness="1" />
+                    <Line X1="700" Y1="96" X2="700" Y2="104" Stroke="{StaticResource MutedBrush}" StrokeThickness="1" />
+                    <!-- 直径(辊身内竖向虚线) -->
+                    <Line X1="556" Y1="120" X2="556" Y2="260" Stroke="#55000000" StrokeThickness="1" StrokeDashArray="3,3" />
+                    <!-- 跳动位置指示(辊身内两端) -->
+                    <Ellipse Canvas.Left="258" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" />
+                    <Ellipse Canvas.Left="638" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" />
+                    <!-- 动平衡指示(轴头外侧) -->
+                    <Line X1="118" Y1="190" X2="140" Y2="190" Stroke="{StaticResource RunBrush}" StrokeThickness="2" Opacity="0.6" />
+                    <Line X1="760" Y1="190" X2="782" Y2="190" Stroke="{StaticResource RunBrush}" StrokeThickness="2" Opacity="0.6" />
+
+                    <!-- 10 个字段气泡：坐标照抄原型 ROLL_FIELDS -->
+                    <Button Canvas.Left="390" Canvas.Top="212" Width="120" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding Circ}"
+                            Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+                    <Button Canvas.Left="500" Canvas.Top="140" Width="112" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding Dia}"
+                            Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+                    <Button Canvas.Left="390" Canvas.Top="271.016" Width="120" Height="38" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding MeasCirc}" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                    <Button Canvas.Left="219" Canvas.Top="190" Width="92" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding RunoutL}" />
+                    <Button Canvas.Left="600" Canvas.Top="190" Width="92" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding RunoutR}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Button Canvas.Left="10" Canvas.Top="169.008" Width="96" Height="44" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding BalL}" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                    <Button Canvas.Left="794" Canvas.Top="169.008" Width="96" Height="44" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding BalR}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Button Canvas.Left="395" Canvas.Top="74" Width="110" Height="38" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding Len}"
+                            Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+                    <Button Canvas.Left="66" Canvas.Top="105.008" Width="120" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding Rpm}"
+                            Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                    <Button Canvas.Left="66" Canvas.Top="234" Width="120" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding Mps}"
+                            Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" Click="Button_Click" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                </Canvas>
+            </Viewbox>
+        </Border>
+
+        <!-- 图例（rolllegend） -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,10">
+            <Ellipse Width="10" Height="10" Fill="{StaticResource FaultBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBlock Text="红=手动输入(点气泡弹键盘)" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,24,0" />
+            <Ellipse Width="10" Height="10" Fill="{StaticResource RunBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBlock Text="绿=机器自动检测(只读)" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- 检测按钮行（btnrow） -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal">
+            <Button Content="开始检测（全部）" Command="{Binding DetectAllCommand}" Margin="0,0,10,0"
+                    Background="{Binding IsManualFilled, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
+                    Foreground="{Binding IsManualFilled, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#06120C|#E6EDF3'}" />
+            <Button Content="周长检测" Command="{Binding DetectCircCommand}" Margin="0,0,10,0"
+                    Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+            <Button Content="跳动检测" Command="{Binding DetectRunoutCommand}" Margin="0,0,10,0"
+                    Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+            <TextBlock Text="{Binding ManualFilledHintText}" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </StackPanel>
+
+        <!-- toast 提示条 -->
+        <Border Grid.Row="0" Grid.RowSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,50"
+                Background="{StaticResource RunBrush}" CornerRadius="10" Padding="20,10"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <TextBlock Text="{Binding ToastMessage}" Foreground="#06120C" FontWeight="Bold" FontSize="14" />
+        </Border>
     </Grid>
 </UserControl>

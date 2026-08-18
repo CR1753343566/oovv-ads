@@ -11,6 +11,7 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <converters:BoolToStringConverter x:Key="BoolToStringConverter" />
+        <converters:BoolToBrushConverter x:Key="BoolToBrushConverter" />
 
         <!--
             HMI 配色方案：对应 Assets/本机HMI原型_1024x768.html 里 :root 的 CSS 变量，
@@ -93,9 +94,31 @@
         </Style>
 
         <!--
-            右侧导航专用样式：只应用在 MainWindow 的导航 ListBox 上，不动上面那条全局隐式 ListBoxItem 样式
+            右侧导航 ListBox 本身的样式：只给一个"透明背景 + 无边框"的极简模板，不用默认主题模板。
+            默认 ListBox 模板在 IsEnabled=False 时会用模板内部触发器把背景改成系统禁用色（浅灰/白），
+            这个触发器优先级高于我们在 MainWindow.xaml 里直接写的 Background="Transparent"，
+            断线导致整个导航禁用时就会看到一整条刺眼的白色——这里换成自定义模板从根上避免这个系统默认视觉。
+        -->
+        <Style x:Key="NavListBoxStyle" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBox">
+                        <Border Background="{TemplateBinding Background}">
+                            <ItemsPresenter />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+            右侧导航项专用样式：只应用在 MainWindow 的导航 ListBox 上，不动上面那条全局隐式 ListBoxItem 样式
             （项目里其它地方如果以后用到普通 ListBox，不该被这套深色导航外观影响）。
-            对应原型 .navitem / .navitem.active 的效果：选中项左侧 3px 铜色竖线 + 背景变浅。
+            对应原型 .navitem / .navitem.active 的效果：选中项左侧 3px 铜色竖线 + 背景变浅；
+            .navitem.locked 的效果：整体 30% 透明度 + 右上角 🔒（IsEnabled=False 时触发，
+            背景仍是深色 Border，不会像默认禁用态那样变白）。
         -->
         <Style x:Key="NavListBoxItemStyle" TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -107,6 +130,8 @@
                             <Grid>
                                 <Rectangle x:Name="ActiveBar" Width="3" HorizontalAlignment="Left" Fill="{StaticResource CopperBrush}" Visibility="Collapsed" />
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <TextBlock x:Name="LockIcon" Text="🔒" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,8,0" Visibility="Collapsed" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -114,6 +139,10 @@
                                 <Setter TargetName="Border" Property="Background" Value="{StaticResource Surface2Brush}" />
                                 <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible" />
                                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Border" Property="Opacity" Value="0.3" />
+                                <Setter TargetName="LockIcon" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

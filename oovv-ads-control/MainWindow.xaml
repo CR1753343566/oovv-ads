@@ -69,9 +69,9 @@
             <Border Grid.Column="1" Grid.RowSpan="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1,0,0,0">
                 <ListBox ItemsSource="{Binding Pages}"
                          SelectedItem="{Binding CurrentPage}"
+                         Style="{StaticResource NavListBoxStyle}"
                          ItemContainerStyle="{StaticResource NavListBoxItemStyle}"
-                         IsEnabled="{Binding IsConnected}"
-                         BorderThickness="0" Background="Transparent">
+                         IsEnabled="{Binding IsConnected}">
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Rows="6" Columns="1" />
