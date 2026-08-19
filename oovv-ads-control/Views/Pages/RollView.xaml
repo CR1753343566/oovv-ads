@@ -84,21 +84,21 @@
                     <!-- 直径(辊身内竖向虚线) -->
                     <Line X1="556" Y1="120" X2="556" Y2="260" Stroke="#55000000" StrokeThickness="1" StrokeDashArray="3,3" />
                     <!-- 跳动位置指示(辊身内两端) -->
-                    <Ellipse Canvas.Left="258" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" />
-                    <Ellipse Canvas.Left="638" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" />
+                    <Ellipse Canvas.Left="261" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Ellipse Canvas.Left="642" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" HorizontalAlignment="Left" VerticalAlignment="Center" />
                     <!-- 动平衡指示(轴头外侧) -->
                     <Line X1="118" Y1="190" X2="140" Y2="190" Stroke="{StaticResource RunBrush}" StrokeThickness="2" Opacity="0.6" />
                     <Line X1="760" Y1="190" X2="782" Y2="190" Stroke="{StaticResource RunBrush}" StrokeThickness="2" Opacity="0.6" />
 
                     <!-- 10 个字段气泡：坐标照抄原型 ROLL_FIELDS -->
-                    <Button Canvas.Left="390" Canvas.Top="212" Width="120" Height="40" Style="{StaticResource RollFieldButtonStyle}"
-                            DataContext="{Binding Circ}"
+                    <Button Canvas.Left="404" Canvas.Top="190" Width="92" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                            DataContext="{Binding RunoutM}"
                             Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                             CommandParameter="{Binding}" />
-                    <Button Canvas.Left="500" Canvas.Top="140" Width="112" Height="40" Style="{StaticResource RollFieldButtonStyle}"
+                    <Button Canvas.Left="501.333" Canvas.Top="130.016" Width="110" Height="40" Style="{StaticResource RollFieldButtonStyle}"
                             DataContext="{Binding Dia}"
                             Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                            CommandParameter="{Binding}" />
+                            CommandParameter="{Binding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     <Button Canvas.Left="390" Canvas.Top="271.016" Width="120" Height="38" Style="{StaticResource RollFieldButtonStyle}"
                             DataContext="{Binding MeasCirc}" HorizontalAlignment="Center" VerticalAlignment="Top" />
                     <Button Canvas.Left="219" Canvas.Top="190" Width="92" Height="40" Style="{StaticResource RollFieldButtonStyle}"
@@ -121,6 +121,7 @@
                             DataContext="{Binding Mps}"
                             Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                             CommandParameter="{Binding}" Click="Button_Click" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                    <Ellipse Canvas.Left="446" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Canvas>
             </Viewbox>
         </Border>

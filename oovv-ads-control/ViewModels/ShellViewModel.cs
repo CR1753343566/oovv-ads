@@ -127,6 +127,17 @@ namespace oovv_ads_control.ViewModels
 
         public bool IsConnected => _connectionManager.IsConnected;
 
+        /// <summary>
+        /// 右侧导航栏是否可点。Release 下必须先连接成功才能切页；Debug 下调试阶段临时放开，
+        /// 未连接也能自由切换页面看界面，方便不接 PLC 单独调 UI。记得这只影响导航，
+        /// 各页面内部真正下发 ADS 读写的地方该有的连接检查不受这个影响。
+        /// </summary>
+#if DEBUG
+        public bool IsNavEnabled => true;
+#else
+        public bool IsNavEnabled => IsConnected;
+#endif
+
         /// <summary>系统级 PLC 变量订阅服务，页面需要监听变量变化时通过构造函数拿这同一个实例。</summary>
         public PlcNotificationService NotificationService => _notificationService;
 
@@ -253,6 +264,7 @@ namespace oovv_ads_control.ViewModels
         private void RaiseConnectionChanged()
         {
             OnPropertyChanged(nameof(IsConnected));
+            OnPropertyChanged(nameof(IsNavEnabled));
             CommandManager.InvalidateRequerySuggested();
         }
 

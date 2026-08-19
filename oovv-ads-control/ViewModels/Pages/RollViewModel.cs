@@ -18,8 +18,8 @@ namespace oovv_ads_control.ViewModels.Pages
     {
         public RollViewModel(AdsConnectionManager connectionManager, PlcNotificationService notificationService, PlcVariableService variableService)
         {
-            Circ = new RollField("周长", "mm", isManual: true, minimum: 0, maximum: 5000);
-            Dia = new RollField("直径", "mm", isManual: true, minimum: 0, maximum: 2000);
+            RunoutM = new RollField("跳动·中", "µm", isManual: false);
+            Dia = new RollField("周长", "mm", isManual: true, minimum: 0, maximum: 2000);
             MeasCirc = new RollField("检测周长", "mm", isManual: false);
             RunoutL = new RollField("跳动·左", "µm", isManual: false);
             RunoutR = new RollField("跳动·右", "µm", isManual: false);
@@ -29,20 +29,19 @@ namespace oovv_ads_control.ViewModels.Pages
             Rpm = new RollField("角速度", "r/min", isManual: true, minimum: 0, maximum: 2000);
             Mps = new RollField("线速度", "m/s", isManual: true, minimum: 0, maximum: 50);
 
-            // 决定"手输是否填齐"的三项，任一变化都要重新算 IsManualFilled/提示文字（对应原型 manualFilled）
-            Circ.PropertyChanged += (_, _) => RaiseManualFilledChanged();
+            // 决定"手输是否填齐"的三项，任一变化都要重新算 IsManualFilled/提示文字（对应原型 manualFilled） 
             Len.PropertyChanged += (_, _) => RaiseManualFilledChanged();
             Rpm.PropertyChanged += (_, _) => RaiseManualFilledChanged();
 
             EditFieldCommand = new RelayCommand(field => EditField((RollField)field!));
-            DetectAllCommand = new RelayCommand(_ => Detect(measureCirc: true, measureRunout: true, measureBalance: true));
-            DetectCircCommand = new RelayCommand(_ => Detect(measureCirc: true, measureRunout: false, measureBalance: false));
-            DetectRunoutCommand = new RelayCommand(_ => Detect(measureCirc: false, measureRunout: true, measureBalance: false));
+            DetectAllCommand = new RelayCommand(_ => Detect( measureRunout: true, measureBalance: true));
+            DetectCircCommand = new RelayCommand(_ => Detect(measureRunout: false, measureBalance: false));
+            DetectRunoutCommand = new RelayCommand(_ => Detect(measureRunout: true, measureBalance: false));
         }
 
         public override string Title => "版辊尺寸";
 
-        public RollField Circ { get; }
+        public RollField RunoutM { get; }
         public RollField Dia { get; }
         public RollField MeasCirc { get; }
         public RollField RunoutL { get; }
@@ -53,8 +52,8 @@ namespace oovv_ads_control.ViewModels.Pages
         public RollField Rpm { get; }
         public RollField Mps { get; }
 
-        /// <summary>周长/版长/角速度三项手输都已填，对应原型 manualFilled。</summary>
-        public bool IsManualFilled => Circ.Value.HasValue && Len.Value.HasValue && Rpm.Value.HasValue;
+        /// <summary>周长/版长/角速度/线速度三项手输都已填，对应原型 manualFilled。</summary>
+        public bool IsManualFilled =>Dia.Value.HasValue&& Len.Value.HasValue && Rpm.Value.HasValue && Mps.Value.HasValue;
 
         public string ManualFilledHintText => IsManualFilled ? "手输就绪，可检测" : "⚠ 周长/版长/角速度未填齐";
 
@@ -86,16 +85,13 @@ namespace oovv_ads_control.ViewModels.Pages
             field.Value = newValue.Value;
         }
 
-        private void Detect(bool measureCirc, bool measureRunout, bool measureBalance)
+        private void Detect(bool measureRunout, bool measureBalance)
         {
             if (!IsManualFilled)
             {
                 ShowToast("请先填齐手输值");
                 return;
             }
-
-            if (measureCirc)
-                MeasCirc.Value = (Circ.Value ?? 0) + 0.03;
 
             if (measureRunout)
             {

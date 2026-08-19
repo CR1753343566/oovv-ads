@@ -4,8 +4,479 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d">
+    <!--
+        对应 Assets/本机HMI原型_1024x768.html 的 pEngrave()（用户重新设计过的版本）：
+        engmode(只读模式+螺旋) → engstage(场景图，占满剩余高度) → enghandle(拉手条) → engtablemini(150 高迷你文件表)
+        → engbottom(取消/开始雕刻)；engdrawer 是叠在最上面的全屏抽屉，展开后显示完整文件表 + 增删行操作。
+        迷你表和抽屉表内容完全一样（原型里 fileTable(full) 的 full 参数其实没用到），所以这里抽成一个
+        FileTableContentTemplate 共用，不用把 12 列表格的 XAML 写两遍。
+        文件表里所有"可编辑格子"、激光参数气泡都做成按钮点开 NumericInputDialog/TextInputDialog——这台机器
+        是纯触屏、没有物理键盘，原生 <input>/select 直接输入会拉起系统自带触屏键盘，跟项目里
+        NumericInputDialog/TextInputDialog/RollField 气泡的既定约定冲突，所以统一走"点格子弹自定义输入弹窗"。
+    -->
+    <UserControl.Resources>
+        <LinearGradientBrush x:Key="EngraveCopperBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E3A672" Offset="0" />
+            <GradientStop Color="#C67B48" Offset="0.5" />
+            <GradientStop Color="#8A4F2C" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="EngraveSteelBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#8B97A3" Offset="0" />
+            <GradientStop Color="#4A545E" Offset="1" />
+        </LinearGradientBrush>
+
+        <!-- 勾选方块（螺旋开关 / 表格里的无缝接·蛙跳·双光） -->
+        <Style x:Key="ChkButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="Foreground" Value="#06120C" />
+        </Style>
+
+        <!-- 激光参数气泡（.lp）：功率/频率/脉宽三个，各自点开数字键盘 -->
+        <Style x:Key="LaserParamBubbleStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,5" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="#D9141A20" BorderBrush="{StaticResource CopperLoBrush}" BorderThickness="1" CornerRadius="6" Padding="2,4">
+                            <ContentPresenter HorizontalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 只读标签（.rolab，浅色）：线速度/角速度 -->
+        <Style x:Key="ReadoutLabelStyle" TargetType="Border">
+            <Setter Property="Background" Value="#CC141A20" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+
+        <!-- 只读标签（.rolab.dark，压在辊身铜色上）：版辊长度/周长 -->
+        <Style x:Key="ReadoutLabelDarkStyle" TargetType="Border">
+            <Setter Property="Background" Value="#B80A0806" />
+            <Setter Property="BorderBrush" Value="#1A1008" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+
+        <Style x:Key="HandleBarStyle" TargetType="Button">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{StaticResource CopperHiBrush}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+
+        <!-- 抽屉里的行操作按钮（＋ 增行 / ⏸ 暂停行 / － 删选中），带文字，不是图标方块 -->
+        <Style x:Key="DrawerOpButtonStyle" TargetType="Button">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="14,8" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        </Style>
+
+        <!-- 文件表格里可点编辑的格子（数值/文件名） -->
+        <Style x:Key="FileFieldButtonStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="Padding" Value="2,6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+
+        <Style x:Key="TableHeaderTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="2,6" />
+        </Style>
+
+        <!-- 文件表格每一行：暂停行(Pause=true)整行变琥珀色，选中行变蓝灰色（选中优先于暂停） -->
+        <Style x:Key="FileRowStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="RowBorder" Background="Transparent" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" MinHeight="40">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Pause}" Value="True">
+                                <Setter TargetName="RowBorder" Property="Background" Value="#241F10" />
+                            </DataTrigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="RowBorder" Property="Background" Value="#20303E" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 迷你表和抽屉表共用同一份内容：表头 12 列 + 逐行按钮编辑，避免重复写两遍 -->
+        <DataTemplate x:Key="FileTableContentTemplate">
+            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top" Background="{StaticResource Surface2Brush}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="36" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="56" />
+                            <ColumnDefinition Width="56" />
+                            <ColumnDefinition Width="56" />
+                            <ColumnDefinition Width="52" />
+                            <ColumnDefinition Width="52" />
+                            <ColumnDefinition Width="60" />
+                            <ColumnDefinition Width="60" />
+                            <ColumnDefinition Width="60" />
+                            <ColumnDefinition Width="52" />
+                            <ColumnDefinition Width="52" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="序号" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="1" Text="文件名" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="2" Text="X" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="3" Text="Y" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="4" Text="焦距" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="5" Text="无缝接" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="6" Text="蛙跳" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="7" Text="分辨X" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="8" Text="分辨Y" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="9" Text="转速" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="10" Text="双光" Style="{StaticResource TableHeaderTextStyle}" />
+                        <TextBlock Grid.Column="11" Text="优先激光" Style="{StaticResource TableHeaderTextStyle}" />
+                    </Grid>
+
+                    <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedRow}"
+                             ItemContainerStyle="{StaticResource FileRowStyle}"
+                             BorderThickness="0" Background="Transparent"
+                             ScrollViewer.CanContentScroll="False">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="36" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="56" />
+                                        <ColumnDefinition Width="56" />
+                                        <ColumnDefinition Width="56" />
+                                        <ColumnDefinition Width="52" />
+                                        <ColumnDefinition Width="52" />
+                                        <ColumnDefinition Width="60" />
+                                        <ColumnDefinition Width="60" />
+                                        <ColumnDefinition Width="60" />
+                                        <ColumnDefinition Width="52" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 暂停行：折叠成一条居中提示，对应原型 tr.pause 那一整行 colspan -->
+                                    <TextBlock Grid.Column="0" Grid.ColumnSpan="12" Text="⏸ 暂停行" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource WarnBrush}" FontSize="13"
+                                               Visibility="{Binding Pause, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                                    <!-- 正常行：每个可编辑格子都是按钮，点开对应的编辑弹窗 -->
+                                    <TextBlock Grid.Column="0" Text="{Binding Index}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               FontFamily="Consolas" FontSize="13" Foreground="{StaticResource TextBrush}"
+                                               Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="1" Style="{StaticResource FileFieldButtonStyle}" HorizontalContentAlignment="Left"
+                                            Content="{Binding FileName}" ToolTip="{Binding FileName}"
+                                            Command="{Binding DataContext.EditFileNameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="2" Style="{StaticResource FileFieldButtonStyle}" Content="{Binding X, StringFormat='{}{0:0.##}'}"
+                                            Command="{Binding DataContext.EditXCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="3" Style="{StaticResource FileFieldButtonStyle}" Content="{Binding Y, StringFormat='{}{0:0.##}'}"
+                                            Command="{Binding DataContext.EditYCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="4" Style="{StaticResource FileFieldButtonStyle}" Content="{Binding Focus, StringFormat='{}{0:0.##}'}"
+                                            Command="{Binding DataContext.EditFocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="5" Style="{StaticResource ChkButtonStyle}" HorizontalAlignment="Center"
+                                            Content="{Binding Seamless, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓|'}"
+                                            Background="{Binding Seamless, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
+                                            Command="{Binding DataContext.ToggleSeamlessCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="6" Style="{StaticResource ChkButtonStyle}" HorizontalAlignment="Center"
+                                            Content="{Binding Interleave, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓|'}"
+                                            Background="{Binding Interleave, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
+                                            Command="{Binding DataContext.ToggleInterleaveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="7" Style="{StaticResource FileFieldButtonStyle}" Content="{Binding Dx, StringFormat='{}{0:0}'}"
+                                            Command="{Binding DataContext.EditDxCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="8" Style="{StaticResource FileFieldButtonStyle}" Content="{Binding Dy, StringFormat='{}{0:0}'}"
+                                            Command="{Binding DataContext.EditDyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="9" Style="{StaticResource FileFieldButtonStyle}" Content="{Binding Rpm, StringFormat='{}{0:0.#}'}"
+                                            Command="{Binding DataContext.EditRpmCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="10" Style="{StaticResource ChkButtonStyle}" HorizontalAlignment="Center"
+                                            Content="{Binding TwoLaser, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓|'}"
+                                            Background="{Binding TwoLaser, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
+                                            Command="{Binding DataContext.ToggleTwoLaserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <Button Grid.Column="11" Style="{StaticResource FileFieldButtonStyle}" HorizontalContentAlignment="Center"
+                                            Content="{Binding Laser}"
+                                            Command="{Binding DataContext.CycleLaserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding Pause, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <Grid>
-        <TextBlock Text="雕刻页面（骨架占位，待填充）" Foreground="{StaticResource MutedBrush}"
-                   FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="150" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- engmode：只读模式文字 + 螺旋开关 -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+            <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="14" VerticalAlignment="Center">
+                <Run Text="当前版辊模式：" />
+                <Run Text="{Binding ModeLabel, Mode=OneWay}" Foreground="{StaticResource CopperHiBrush}" FontSize="16" />
+            </TextBlock>
+            <Button Style="{StaticResource ChkButtonStyle}" Command="{Binding ToggleSpiralCommand}" Margin="20,0,0,0"
+                    Content="{Binding IsSpiral, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓|'}"
+                    Background="{Binding IsSpiral, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}" />
+            <TextBlock Text="螺旋" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />
+        </StackPanel>
+
+        <!-- engstage：光路 + 激光图标/参数气泡 + 版辊 + 只读标注 -->
+        <Border Grid.Row="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8">
+            <Border.Background>
+                <RadialGradientBrush Center="0.5,0.2" GradientOrigin="0.5,0.2" RadiusX="0.9" RadiusY="0.9">
+                    <GradientStop Color="#182029" Offset="0" />
+                    <GradientStop Color="#10161C" Offset="1" />
+                </RadialGradientBrush>
+            </Border.Background>
+            <Viewbox Stretch="Uniform" Margin="10">
+                <Canvas Width="900" Height="380">
+                    <!-- 光路：激光1(左) 横进→竖下；激光2(右) 横进→竖下 -->
+                    <Polyline Points="150,70 424,70 424,150" Stroke="{StaticResource FaultBrush}" StrokeThickness="3" />
+                    <Polyline Points="750,70 476,70 476,150" Stroke="{StaticResource FaultBrush}" StrokeThickness="3" />
+                    <!-- 透镜 -->
+                    <Ellipse Canvas.Left="400" Canvas.Top="150" Width="48" Height="16" Fill="#3A2A20" Stroke="{StaticResource CopperLoBrush}" StrokeThickness="1.5" />
+                    <Ellipse Canvas.Left="452" Canvas.Top="150" Width="48" Height="16" Fill="#3A2A20" Stroke="{StaticResource CopperLoBrush}" StrokeThickness="1.5" />
+                    <!-- 透镜后到辊面 -->
+                    <Line X1="424" Y1="166" X2="424" Y2="180" Stroke="{StaticResource FaultBrush}" StrokeThickness="3" StrokeDashArray="2,3" />
+                    <Line X1="476" Y1="166" X2="476" Y2="180" Stroke="{StaticResource FaultBrush}" StrokeThickness="3" StrokeDashArray="2,3" />
+
+                    <!-- 激光1 发光图标：恒为激活态（原型 laserIcon(...,true) 写死） -->
+                    <Canvas Canvas.Left="120" Canvas.Top="70">
+                        <Line X1="14" Y1="0" X2="22" Y2="0" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="9.9" Y1="9.9" X2="15.6" Y2="15.6" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="0" Y1="14" X2="0" Y2="22" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="-9.9" Y1="9.9" X2="-15.6" Y2="15.6" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="-14" Y1="0" X2="-22" Y2="0" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="-9.9" Y1="-9.9" X2="-15.6" Y2="-15.6" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="0" Y1="-14" X2="0" Y2="-22" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Line X1="9.9" Y1="-9.9" X2="15.6" Y2="-15.6" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Ellipse Canvas.Left="-14" Canvas.Top="-14" Width="28" Height="28" Fill="#FFE08A" Stroke="#E8A13A" StrokeThickness="2" />
+                        <Ellipse Canvas.Left="-5" Canvas.Top="-5" Width="10" Height="10" Fill="#E8A13A" />
+                        <TextBlock Canvas.Left="-20" Canvas.Top="30" Width="40" Text="激光1" FontSize="13" TextAlignment="Center" Foreground="{StaticResource CopperHiBrush}" />
+                    </Canvas>
+
+                    <!-- 激光2 发光图标：颜色随 Laser2.IsActive 变化 -->
+                    <Canvas Canvas.Left="780" Canvas.Top="70">
+                        <Line X1="14" Y1="0" X2="22" Y2="0" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="9.9" Y1="9.9" X2="15.6" Y2="15.6" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="0" Y1="14" X2="0" Y2="22" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="-9.9" Y1="9.9" X2="-15.6" Y2="15.6" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="-14" Y1="0" X2="-22" Y2="0" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="-9.9" Y1="-9.9" X2="-15.6" Y2="-15.6" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="0" Y1="-14" X2="0" Y2="-22" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Line X1="9.9" Y1="-9.9" X2="15.6" Y2="-15.6" Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Ellipse Canvas.Left="-14" Canvas.Top="-14" Width="28" Height="28"
+                                 Fill="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#FFE08A|#2A343E'}"
+                                 Stroke="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" StrokeThickness="2" />
+                        <Ellipse Canvas.Left="-5" Canvas.Top="-5" Width="10" Height="10"
+                                 Fill="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#4A545E'}" />
+                        <TextBlock Canvas.Left="-20" Canvas.Top="30" Width="40" Text="激光2" FontSize="13" TextAlignment="Center"
+                                   Foreground="{Binding Laser2.IsActive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E3A672|#7D8B99'}" />
+                    </Canvas>
+
+                    <!-- 版辊 -->
+                    <Rectangle Canvas.Left="186" Canvas.Top="230.624" Width="40" Height="14" Fill="{StaticResource EngraveSteelBrush}" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                    <Rectangle Canvas.Left="674" Canvas.Top="230.624" Width="40" Height="14" Fill="{StaticResource EngraveSteelBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Rectangle Canvas.Left="156" Canvas.Top="206.624" Width="30" Height="62" RadiusX="4" RadiusY="4" Fill="{StaticResource EngraveSteelBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Rectangle Canvas.Left="714" Canvas.Top="206.624" Width="30" Height="62" RadiusX="4" RadiusY="4" Fill="{StaticResource EngraveSteelBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Rectangle Canvas.Left="226" Canvas.Top="180" Width="448" Height="118" RadiusX="12" RadiusY="12" Fill="{StaticResource EngraveCopperBrush}" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                    <Ellipse Canvas.Left="212.75" Canvas.Top="180" Width="26" Height="118" Fill="{StaticResource CopperLoBrush}" HorizontalAlignment="Center" VerticalAlignment="Top" />
+
+                    <!-- 运行指示：只在 IsRunning 时显示；旋转动画常驻运行，不可见时转着也无所谓 -->
+
+                    <!-- 激光参数气泡：功率/频率/脉宽，各自点开数字键盘 -->
+                    <StackPanel Canvas.Left="18" Canvas.Top="26" Width="76">
+                        <Button Style="{StaticResource LaserParamBubbleStyle}" Command="{Binding EditLaserFieldCommand}" CommandParameter="1:W">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Laser1.Power, StringFormat='{}{0:0.#}'}" FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="W" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="3,0,0,0" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource LaserParamBubbleStyle}" Command="{Binding EditLaserFieldCommand}" CommandParameter="1:Hz">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Laser1.PulseRepetition, StringFormat='{}{0:0.#}'}" FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="kHz" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="3,0,0,0" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource LaserParamBubbleStyle}" Command="{Binding EditLaserFieldCommand}" CommandParameter="1:ns">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Laser1.PulseDuration, StringFormat='{}{0:0.#}'}" FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="ns" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="3,0,0,0" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Canvas.Left="808" Canvas.Top="26" Width="76">
+                        <Button Style="{StaticResource LaserParamBubbleStyle}" Command="{Binding EditLaserFieldCommand}" CommandParameter="2:W">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Laser2.Power, StringFormat='{}{0:0.#}'}" FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="W" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="3,0,0,0" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource LaserParamBubbleStyle}" Command="{Binding EditLaserFieldCommand}" CommandParameter="2:Hz">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Laser2.PulseRepetition, StringFormat='{}{0:0.#}'}" FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="kHz" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="3,0,0,0" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource LaserParamBubbleStyle}" Command="{Binding EditLaserFieldCommand}" CommandParameter="2:ns">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Laser2.PulseDuration, StringFormat='{}{0:0.#}'}" FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="ns" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="3,0,0,0" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- 只读：线速度/角速度（辊左侧） -->
+                    <Border Canvas.Left="92.75" Canvas.Top="155" Width="120" Height="40" Style="{StaticResource ReadoutLabelStyle}" HorizontalAlignment="Center" VerticalAlignment="Top">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="线速度" FontSize="10" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding LineSpeedText}" FontSize="13" FontFamily="Consolas" Foreground="{StaticResource SetBrush}" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Border Canvas.Left="92.75" Canvas.Top="281.805" Width="120" Height="40" Style="{StaticResource ReadoutLabelStyle}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="角速度" FontSize="10" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding AngularSpeedText}" FontSize="13" FontFamily="Consolas" Foreground="{StaticResource SetBrush}" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 辊身内标注线：横=版长，竖=周长（纯装饰） -->
+                    <Line X1="240" Y1="240" X2="660" Y2="240" Stroke="#1A1008" StrokeThickness="1.5" Canvas.Left="4.333" Canvas.Top="32.25" />
+                    <Polyline Points="246,236 240,240 246,244" Stroke="#1A1008" StrokeThickness="1.5" HorizontalAlignment="Center" Canvas.Top="32.181" VerticalAlignment="Top" />
+                    <Polyline Points="654,236 660,240 654,244" Stroke="#1A1008" StrokeThickness="1.5" Canvas.Left="10" Canvas.Top="32.181" />
+                    <Line X1="600" Y1="156" X2="600" Y2="262" Stroke="#1A1008" StrokeThickness="1.5" Height="329" Width="605" HorizontalAlignment="Left" Canvas.Top="30" VerticalAlignment="Center" Canvas.Left="56" />
+                    <Polyline Points="596,160 600,155 604,160" Stroke="#1A1008" StrokeThickness="1.5" HorizontalAlignment="Left" Canvas.Top="26" VerticalAlignment="Center" Canvas.Left="56" />
+                    <Polyline Points="596,258 600,263 604,258" Stroke="#1A1008" StrokeThickness="1.5" HorizontalAlignment="Center" Canvas.Top="33.799" VerticalAlignment="Top" Canvas.Left="56" />
+
+                    <!-- 只读：版辊长度/周长（压在辊身上） -->
+                    <Border Canvas.Left="386" Canvas.Top="256" Width="128" Height="34" Style="{StaticResource ReadoutLabelDarkStyle}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="版辊长度" FontSize="10" Foreground="#E8D8C8" />
+                            <TextBlock Text="{Binding RollLengthText}" FontSize="13" FontFamily="Consolas" Foreground="White" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Canvas.Left="524.667" Canvas.Top="194.5" Width="128" Height="34" Style="{StaticResource ReadoutLabelDarkStyle}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="周长" FontSize="10" Foreground="#E8D8C8" />
+                            <TextBlock Text="{Binding CircumferenceText}" FontSize="13" FontFamily="Consolas" Foreground="White" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Canvas>
+            </Viewbox>
+        </Border>
+
+        <!-- enghandle：拉手条，点开底部抽屉 -->
+        <Button Grid.Row="2" Style="{StaticResource HandleBarStyle}" Command="{Binding ToggleDrawerCommand}" Margin="0,0,0,4">
+            <TextBlock Text="{Binding Files.Count, StringFormat='︿ 展开文件表（{0} 行）'}" />
+        </Button>
+
+        <!-- engtablemini：150 高迷你文件表 -->
+        <ContentControl Grid.Row="3" Content="{Binding}" ContentTemplate="{StaticResource FileTableContentTemplate}" />
+
+        <!-- engbottom -->
+        <Grid Grid.Row="4" Margin="0,10,0,0">
+            <TextBlock Text="双光雕刻：2层一组，每文件对应不同激光" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                       HorizontalAlignment="Left" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="取消" Command="{Binding CancelCommand}" Margin="0,0,10,0"
+                        Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+                <Button Content="{Binding ToggleEngraveText}" Command="{Binding ToggleEngraveCommand}" FontWeight="Bold"
+                        Background="{Binding IsRunning, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E5484D|#3FB984'}"
+                        Foreground="{Binding IsRunning, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#FFFFFF|#06120C'}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- engdrawer：底部抽屉（叠在最上面），展开后显示完整文件表 + 增删行操作 -->
+        <Border Grid.Row="0" Grid.RowSpan="5" VerticalAlignment="Bottom" Height="580"
+                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource CopperLoBrush}" BorderThickness="0,2,0,0"
+                CornerRadius="12,12,0,0"
+                Visibility="{Binding IsDrawerOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                d:Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Button Grid.Row="0" Style="{StaticResource HandleBarStyle}" Command="{Binding ToggleDrawerCommand}"
+                        Background="Transparent" BorderThickness="0,0,0,1" Content="﹀ 收起" />
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="14,10">
+                    <TextBlock Text="雕刻文件（完整）" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,0,0">
+                        <Button Style="{StaticResource DrawerOpButtonStyle}" Content="＋ 增行" Command="{Binding AddRowCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource DrawerOpButtonStyle}" Content="⏸ 暂停行" Command="{Binding AddPauseRowCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource DrawerOpButtonStyle}" Content="－ 删选中" Command="{Binding DeleteRowCommand}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <ContentControl Grid.Row="2" Margin="14,0,14,14" Content="{Binding}" ContentTemplate="{StaticResource FileTableContentTemplate}" />
+            </Grid>
+        </Border>
+
+        <!-- toast 提示条 -->
+        <Border Grid.Row="0" Grid.RowSpan="5" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,50"
+                Background="{StaticResource RunBrush}" CornerRadius="10" Padding="20,10"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                d:Visibility="Collapsed">
+            <TextBlock Text="{Binding ToastMessage}" Foreground="#06120C" FontWeight="Bold" FontSize="14" />
+        </Border>
     </Grid>
 </UserControl>
