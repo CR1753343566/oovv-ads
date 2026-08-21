@@ -1,0 +1,47 @@
+namespace oovv_ads_control.ViewModels.Pages
+{
+    /// <summary>
+    /// 系统调试页四种测试共用的一份参数存储，对应原型 state.test.cfg。纯数据类，不需要通知——
+    /// 界面上真正绑定显示的是 TestField.Value，这里只是 TestField 编辑弹窗读写的落地存储。
+    /// 初始值照抄原型 cfg 对象字面量。
+    /// </summary>
+    public sealed class TestConfig
+    {
+        public double W { get; set; } = 90;
+        public double Hz { get; set; } = 1300;
+        public double Ns { get; set; } = 120;
+
+        public double W1 { get; set; } = 90;
+        public double Hz1 { get; set; } = 1300;
+        public double Ns1 { get; set; } = 120;
+
+        public double W2 { get; set; } = 90;
+        public double Hz2 { get; set; } = 1300;
+        public double Ns2 { get; set; } = 120;
+
+        /// <summary>拖影测试·激光1 功率/频率/脉宽。</summary>
+        public double TW1 { get; set; } = 90;
+        public double THz1 { get; set; } = 1300;
+        public double TNs1 { get; set; } = 120;
+
+        /// <summary>拖影测试·激光2 功率/频率/脉宽。</summary>
+        public double TW2 { get; set; } = 80;
+        public double THz2 { get; set; } = 1200;
+        public double TNs2 { get; set; } = 110;
+
+        public double Start { get; set; } = 11.85;
+        public double Step { get; set; } = 50;
+        public double Count { get; set; } = 7;
+
+        public double X { get; set; } = 36.4;
+        public double Y { get; set; } = 20.0;
+        public double Gap { get; set; } = 7.05;
+
+        public double Dx { get; set; } = 2540;
+        public double Dy { get; set; } = 2540;
+        public double Rpm { get; set; } = 611.7;
+        public double Mps { get; set; } = 8.0;
+
+        public string File { get; set; } = "###2540CS.tif";
+    }
+}

@@ -3,9 +3,312 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="clr-namespace:oovv_ads_control.ViewModels.Pages"
+             xmlns:pages="clr-namespace:oovv_ads_control.Views.Pages"
              mc:Ignorable="d">
+    <!--
+        对应 Assets/本机HMI原型_1024x768.html 的 pDebug()（三段式向导版本）：顶部 4 个测试模式 tab
+        → dbgmain(dbghead 标题+步骤条 / dbgbody 三步内容按 Step 切换)。
+        步骤①的舞台背景图按测试模式拆成 4 个 View（FocusTestStageView 等），通过 CurrentDefinition
+        的运行时类型走下面这 4 条 DataTemplate 自动选择——用法参照 App.xaml 里"页面 ViewModel
+        类型 -> View"的既有套路，只是换到这个页面内部的更小尺度。参数气泡(Fields)不属于任何一个
+        舞台 View，是这里统一画的一个共享 ItemsControl，跟舞台叠在同一个 900x460 坐标格子里。
+    -->
+    <UserControl.Resources>
+        <DataTemplate DataType="{x:Type vm:FocusTestKindDefinition}">
+            <pages:FocusTestStageView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:OffsetTestKindDefinition}">
+            <pages:OffsetTestStageView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:DelayTestKindDefinition}">
+            <pages:DelayTestStageView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:TailingTestKindDefinition}">
+            <pages:TailingTestStageView />
+        </DataTemplate>
+
+        <Style x:Key="TestNavTabStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <!-- 参数气泡（.tb）：Label + Value + Unit，必填时右上角一个小红点 -->
+        <Style x:Key="TestFieldBubbleStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="2,4" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="BorderBrush" Value="{StaticResource CopperLoBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="#DC141A20" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0">
+                                        <TextBlock Text="{Binding Value}" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                                        <TextBlock Text="{Binding Unit, StringFormat=' {0}'}" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Bottom" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Ellipse x:Name="ReqDot" Width="8" Height="8" Fill="{StaticResource FaultBrush}"
+                                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,5,0" Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsRequired}" Value="True">
+                                <Setter TargetName="ReqDot" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 候选卡片（.cand） -->
+        <Style x:Key="CandidateCardStyle" TargetType="Button">
+            <Setter Property="Width" Value="100" />
+            <Setter Property="Margin" Value="0,0,10,10" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource RunBrush}" />
+                    <Setter Property="Background" Value="#12241A" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
-        <TextBlock Text="系统调试页面（骨架占位，待填充）" Foreground="{StaticResource MutedBrush}"
-                   FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- testnav：4 个测试模式 tab -->
+        <UniformGrid Grid.Row="0" Rows="1" Margin="0,0,0,10">
+            <Button Style="{StaticResource TestNavTabStyle}" Command="{Binding SelectTestCommand}" CommandParameter="focus"
+                    Background="{Binding IsFocusSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#241A12|#1E2831'}"
+                    BorderBrush="{Binding IsFocusSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#2A343E'}"
+                    Foreground="{Binding IsFocusSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="◎" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="焦距测试" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource TestNavTabStyle}" Command="{Binding SelectTestCommand}" CommandParameter="offset"
+                    Background="{Binding IsOffsetSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#241A12|#1E2831'}"
+                    BorderBrush="{Binding IsOffsetSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#2A343E'}"
+                    Foreground="{Binding IsOffsetSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="⊹" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="Offset测试" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource TestNavTabStyle}" Command="{Binding SelectTestCommand}" CommandParameter="delay"
+                    Background="{Binding IsDelaySelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#241A12|#1E2831'}"
+                    BorderBrush="{Binding IsDelaySelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#2A343E'}"
+                    Foreground="{Binding IsDelaySelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="✛" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="延迟测试" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource TestNavTabStyle}" Margin="0" Command="{Binding SelectTestCommand}" CommandParameter="tailing"
+                    Background="{Binding IsTailingSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#241A12|#1E2831'}"
+                    BorderBrush="{Binding IsTailingSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#2A343E'}"
+                    Foreground="{Binding IsTailingSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="≈" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="拖影测试" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </UniformGrid>
+
+        <!-- dbgmain -->
+        <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- dbghead：图标+标题+描述 + 步骤条 -->
+                <Border Grid.Row="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="16,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{Binding CurrentDefinition.Icon}" FontSize="20" Foreground="{StaticResource CopperHiBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="1" Text="{Binding CurrentDefinition.Title}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="2" Text="{Binding CurrentDefinition.Description}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="20" Height="20" CornerRadius="10" Margin="0,0,4,0" Background="{Binding Step1CircleColor}">
+                                <Grid>
+                                    <TextBlock Text="1" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding IsStep1Done, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="✓" FontSize="10" FontWeight="Bold" Foreground="#06120C" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding IsStep1Done, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="设置参数" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="→" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                            <Border Width="20" Height="20" CornerRadius="10" Margin="0,0,4,0" Background="{Binding Step2CircleColor}">
+                                <Grid>
+                                    <TextBlock Text="2" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding IsStep2Done, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <TextBlock Text="✓" FontSize="10" FontWeight="Bold" Foreground="#06120C" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="{Binding IsStep2Done, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="雕刻测试" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="→" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                            <Border Width="20" Height="20" CornerRadius="10" Margin="0,0,4,0" Background="{Binding Step3CircleColor}">
+                                <TextBlock Text="3" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="选优确认" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- dbgbody：三步内容，同一时刻只有一个可见 -->
+                <Grid Grid.Row="1" Margin="16">
+
+                    <!-- 步骤①：设置参数 -->
+                    <Grid Visibility="{Binding IsStep1, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Viewbox Grid.Row="0" Stretch="Uniform">
+                            <Grid Width="900" Height="460">
+                                <ContentControl Content="{Binding CurrentDefinition}" />
+                                <ItemsControl ItemsSource="{Binding Fields}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                            <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource TestFieldBubbleStyle}" Width="{Binding W}" Height="{Binding H}"
+                                                    Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </Viewbox>
+                        <Grid Grid.Row="1" Margin="0,10,0,0">
+                            <TextBlock Text="点参数气泡弹键盘；红点=必填。焦距值=激光头到辊面距离；版辊长度/周长引用版辊尺寸页(只读)。"
+                                       Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
+                            <Button Content="下一步：雕刻测试 →" Command="{Binding GotoEngraveCommand}" HorizontalAlignment="Right"
+                                    Background="{StaticResource RunBrush}" Foreground="#06120C" FontWeight="Bold" />
+                        </Grid>
+                    </Grid>
+
+                    <!-- 步骤②：雕刻测试 -->
+                    <Grid Visibility="{Binding IsStep2, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480">
+                            <TextBlock Text="{Binding CurrentDefinition.Icon}" FontSize="64" Foreground="{StaticResource CopperHiBrush}" Opacity="0.7" HorizontalAlignment="Center" Margin="0,0,0,16" />
+                            <TextBlock Text="{Binding EngraveStatusText}" FontSize="15" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,16" />
+                            <Border Height="8" CornerRadius="4" Background="{StaticResource Surface2Brush}" Width="360" ClipToBounds="True">
+                                <Border HorizontalAlignment="Left" CornerRadius="4" Background="{StaticResource RunBrush}" Width="{Binding EngraveProgressWidth}" />
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10">
+                            <Button Content="← 返回参数" Command="{Binding BackToParamsCommand}" Margin="0,0,10,0" Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+                            <Button Content="▶ 开始雕刻测试" Command="{Binding RunEngraveCommand}" Background="{StaticResource RunBrush}" Foreground="#06120C" FontWeight="Bold"
+                                    Visibility="{Binding Engraved, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                            <Button Content="进入选优 →" Command="{Binding GotoSelectCommand}" Background="{StaticResource RunBrush}" Foreground="#06120C" FontWeight="Bold"
+                                    Visibility="{Binding Engraved, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 步骤③：选优确认 -->
+                    <Grid Visibility="{Binding IsStep3, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="请观察实际雕刻块，选择最佳的一个（候选 = 初始值 + 步进 × 序号）"
+                                   Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,0,0,10" />
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Candidates}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource CandidateCardStyle}"
+                                                Command="{Binding DataContext.SelectCandidateCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DisplayIndex}" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
+                                                <Border Width="56" Height="56" Background="#F4EDE0" CornerRadius="6" Margin="0,8,0,0">
+                                                    <TextBlock Text="{Binding DataContext.CurrentDefinition.Icon, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                               FontSize="22" Foreground="#C9B8A4" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <TextBlock FontFamily="Consolas" FontSize="14" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0">
+                                                    <TextBlock.Text>
+                                                        <MultiBinding StringFormat="{}{0:0.##}{1}">
+                                                            <Binding Path="Value" />
+                                                            <Binding Path="DataContext.CurrentDefinition.Unit" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+                                                        </MultiBinding>
+                                                    </TextBlock.Text>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <Grid Grid.Row="2" Margin="0,10,0,0">
+                            <TextBlock Text="{Binding SelectedSummaryText}" Foreground="{StaticResource MutedBrush}" FontSize="13" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="← 返回" Command="{Binding BackToEngraveCommand}" Margin="0,0,10,0" Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+                                <Button Content="{Binding ConfirmButtonText}" Command="{Binding ConfirmCommand}"
+                                        Background="{Binding HasSelectedCandidate, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
+                                        Foreground="{Binding HasSelectedCandidate, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#06120C|#E6EDF3'}"
+                                        FontWeight="Bold" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- toast 提示条 -->
+        <Border Grid.Row="0" Grid.RowSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,50"
+                Background="{StaticResource RunBrush}" CornerRadius="10" Padding="20,10"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                d:Visibility="Collapsed">
+            <TextBlock Text="{Binding ToastMessage}" Foreground="#06120C" FontWeight="Bold" FontSize="14" />
+        </Border>
     </Grid>
 </UserControl>
