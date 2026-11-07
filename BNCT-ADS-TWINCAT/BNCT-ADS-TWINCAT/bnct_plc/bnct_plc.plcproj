@@ -18,10 +18,37 @@
     <LibraryReferences>{c0d602c1-e840-499a-a181-c893313bf0fb}</LibraryReferences>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="DUTs\ADSData_Struct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\Call_Values_To_PC_Struct.TcDUT">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="DUTs\CarveItemStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\EngravingFileParameterStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\Com_StripperEleMach_Struct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\CylinderEditStatusStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\GPersistentVarMotionStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\GPersistentVarStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\MotionInitStatusStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\ServiceModePftStruct.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\ServiceModeStruct.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Read_Status_Struct\Read_AR_Values_To_PC_Struct.TcDUT">
@@ -127,6 +154,9 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Com_StripperEleMach.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\GVL.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\MAIN.TcPOU">

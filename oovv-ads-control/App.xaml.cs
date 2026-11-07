@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Threading;
 using Serilog;
+using oovv_ads_control.Config;
 using oovv_ads_control.Logging;
 
 namespace oovv_ads_control
@@ -14,6 +15,7 @@ namespace oovv_ads_control
         protected override void OnStartup(StartupEventArgs e)
         {
             AppLogging.Initialize();
+            AppStateService.Initialize();
 
             // 未处理异常统一记到日志文件里再弹窗提示，而不是让程序直接静默崩掉——
             // 这是一个长期连着 PLC 的控制软件，崩溃比多一次弹窗提示更糟。
@@ -28,6 +30,8 @@ namespace oovv_ads_control
             DispatcherUnhandledException -= OnDispatcherUnhandledException;
             AppDomain.CurrentDomain.UnhandledException -= OnAppDomainUnhandledException;
 
+            // 等运行时状态的最后一次落盘收尾（最多等几秒），再关日志——万一 flush 出错还能被记下来。
+            AppStateService.ShutdownAsync().GetAwaiter().GetResult();
             AppLogging.Shutdown();
             base.OnExit(e);
         }
@@ -45,7 +49,20 @@ namespace oovv_ads_control
             Log.Fatal(e.ExceptionObject as Exception, "非 UI 线程未处理异常（IsTerminating={IsTerminating}）", e.IsTerminating);
 
             if (e.IsTerminating)
+            {
+                // 进程马上要终止了，正常的 OnExit 不一定会走到——尽量给运行时状态的落盘一次机会，
+                // 不保证一定成功，但比完全不做强。
+                try
+                {
+                    AppStateService.ShutdownAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+                }
+                catch
+                {
+                    // 都要崩了，这里出错也没什么好处理的，不要因为兜底逻辑本身又抛一次
+                }
+
                 Log.CloseAndFlush();
+            }
         }
     }
 }

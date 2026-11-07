@@ -10,7 +10,7 @@
 		</System>
 		<Plc>
 			<Project GUID="{75F1136F-6559-4821-8E0E-3B4A9031A0DA}" Name="bnct_plc" PrjFilePath="bnct_plc\bnct_plc.plcproj" TmcFilePath="bnct_plc\bnct_plc.tmc" ReloadTmc="true" AmsPort="851" FileArchiveSettings="#x000e" CopyTmcToTarget="true" SymbolicMapping="true">
-				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcPath="bnct_plc\bnct_plc.tmc" TmcHash="{9185EC1B-1A8F-F647-C704-6395757D9636}">
+				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcPath="bnct_plc\bnct_plc.tmc" TmcHash="{389DCB57-9F26-169F-19C7-18710B3D61F6}">
 					<Name>bnct_plc Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
 					<Contexts>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="GPersistentVarMotionStruct" Id="{5b02c046-35cf-416c-9595-2e4d5e0690d1}">
+    <Declaration><![CDATA[(*
+	对应上位机 oovv-ads-control 里的 PlcVariables.GPersistentVar.Motion（Models/PlcVariables.cs），
+	符号路径：GVL.gPersistentVar.Motion（Init 页面：X/Y/Z 三轴手动设置速度）。
+	注意跟 GVL.ADSData.MotionInit 不是同一个结构——这是 GVL 程序里跟 ADSData 平级的另一个成员，
+	见 GVL.TcPOU；三个字段都不随 MotionInit 的整包推送一起下发，HMI 侧单独 ReadAsync/WriteAsync。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.1.xlsx Sheet1 第 27-29 行。
+*)
+TYPE GPersistentVarMotionStruct :
+STRUCT
+	ManualSpeedAxisX	:REAL;	// X轴手动设置速度 m/min（读写）
+	ManualSpeedAxisY	:REAL;	// Y轴手动设置速度 rpm（读写）
+	ManualSpeedAxisZ	:REAL;	// Z轴手动设置速度 mm/s（读写）
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

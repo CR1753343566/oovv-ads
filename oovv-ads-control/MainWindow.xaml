@@ -44,8 +44,19 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <TextBlock Grid.Row="0" Text="{Binding CurrentPage.Title}" Foreground="{StaticResource TextBrush}"
-                           FontSize="20" Margin="0,0,0,10" />
+                <!-- 页头：标题 + 右侧可选状态徽标同一行（徽标见 IPageViewModel.HasHeaderBadge，目前只有 Roll 页用） -->
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding CurrentPage.Title}" Foreground="{StaticResource TextBrush}"
+                               FontSize="20" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding CurrentPage.HeaderBadgeText}" FontSize="14" FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Visibility="{Binding CurrentPage.HasHeaderBadge, Converter={StaticResource BooleanToVisibilityConverter}}"
+                               Foreground="{Binding CurrentPage.HeaderBadgeIsPositive, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+                </Grid>
 
                 <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" />
             </Grid>

@@ -27,6 +27,13 @@ namespace oovv_ads_control.ViewModels.Pages
 
         public abstract string Title { get; }
 
+        /// <summary>默认没有页头徽标；需要的页面（如 Roll 的锁定标识）重写这三个属性。</summary>
+        public virtual bool HasHeaderBadge => false;
+
+        public virtual string HeaderBadgeText => string.Empty;
+
+        public virtual bool HeaderBadgeIsPositive => false;
+
         public string ToastMessage
         {
             get => _toastMessage;

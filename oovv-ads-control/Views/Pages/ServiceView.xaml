@@ -6,9 +6,10 @@
              mc:Ignorable="d">
     <!--
         对应 Assets/本机HMI原型_1024x768.html 的 pService()："监测"/"机器参数配置"两个 tab。
-        监测页：冷却水/压缩空气管路示意（纯装饰行，flex row 布局用 Grid 的 Auto/*/Auto 列翻译）+
-        温度信息只读表格（超限标红，MON_TEMP 数据）。参数配置页原型本来就是个占位（密码保护，
-        界面待设计），这里原样保留占位效果。
+        监测页：冷却水流量/压缩空气压力只读读数 + 温度信息只读卡片（超限标红）——全部对应
+        PlcVariables.AdsData.ServiceModePft（变量表 Sheet1 第 234~257 行）这一份 24 字段整包订阅。
+        配置页对应 Assets/服务模式_机器参数配置_原型.html：密码门槛（PasswordDialog）+ 左分组/
+        中参数/右操作列，详见 ServiceViewModel 类注释。
     -->
     <UserControl.Resources>
         <Style x:Key="SvcTabStyle" TargetType="Button">
@@ -32,13 +33,6 @@
             <Setter Property="Foreground" Value="{StaticResource CopperHiBrush}" />
             <Setter Property="Margin" Value="0,0,0,10" />
         </Style>
-        <Style x:Key="PipeLineStyle" TargetType="Border">
-            <Setter Property="Width" Value="28" />
-            <Setter Property="Height" Value="2" />
-            <Setter Property="Background" Value="{StaticResource LineBrush}" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,0,8,0" />
-        </Style>
         <Style x:Key="ReadLabelStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
@@ -48,15 +42,48 @@
             <Setter Property="FontFamily" Value="Consolas" />
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         </Style>
-        <Style x:Key="TempHeaderTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="12,8" />
+        <!--
+            温度卡片：纯色块（Surface2Brush）+ 圆角 + 卡片间用 Margin 留白，不画边框线——
+            靠左侧状态点（绿=正常/红=超限）传达状态，不再是"表格"视觉。
+        -->
+        <Style x:Key="TempCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Margin" Value="3" />
         </Style>
-        <Style x:Key="TempCellStyle" TargetType="TextBlock">
+        <Style x:Key="TempDotStyle" TargetType="Ellipse">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Margin" Value="0,2,8,0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+        <Style x:Key="TempValueStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,1,0,0" />
+        </Style>
+
+        <!-- 机器参数配置：左侧分组条目，选中态用 BoolToBrushConverter 切背景/边框/字色 -->
+        <Style x:Key="GroupItemStyle" TargetType="Button">
+            <Setter Property="MinHeight" Value="48" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="Padding" Value="12,7" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <!-- 右侧操作列按钮：触屏 ≥48px -->
+        <Style x:Key="OpButtonStyle" TargetType="Button">
+            <Setter Property="MinHeight" Value="52" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         </Style>
     </UserControl.Resources>
 
@@ -89,54 +116,30 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0">
-                    <!-- 冷却水 -->
+                    <!--
+                        冷却水 / 压缩空气：以前这里是照抄原型写死的演示点位（主驱动 S8.46、Chiller 温度、
+                        排气 Y8.30 等），变量表（Sheet1 第 234~257 行，PlcVariables.AdsData.ServiceModePft）
+                        里根本没有这几个点，已经删掉——现在就是变量表里真实存在的 2 个压力 + 3 个流量字段，
+                        不再画跟数据对不上的状态点/管路连接线装饰。
+                    -->
                     <Border Style="{StaticResource MZoneStyle}">
                         <StackPanel>
                             <TextBlock Text="冷却水 Cooling Water" Style="{StaticResource MZoneHeaderStyle}" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="≈" FontSize="22" Foreground="{StaticResource SetBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{StaticResource RunBrush}" Margin="0,0,5,0" />
-                                    <TextBlock Text="Chiller" Style="{StaticResource ReadLabelStyle}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="≈" FontSize="22" Foreground="{StaticResource SetBrush}" VerticalAlignment="Center" Margin="0,0,18,0" />
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="冷却水路1流量" Style="{StaticResource ReadLabelStyle}" />
+                                    <TextBlock Text="{Binding FlowCoolWaterCircuit1Text}" Style="{StaticResource ReadValueStyle}" />
                                 </StackPanel>
-                                <Border Grid.Column="2" Style="{StaticResource PipeLineStyle}" />
-                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{StaticResource RunBrush}" Margin="0,0,5,0" />
-                                    <TextBlock Text="流量" Style="{StaticResource ReadLabelStyle}" />
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="冷却水路2流量" Style="{StaticResource ReadLabelStyle}" />
+                                    <TextBlock Text="{Binding FlowCoolWaterCircuit2Text}" Style="{StaticResource ReadValueStyle}" />
                                 </StackPanel>
-                                <Border Grid.Column="4" Style="{StaticResource PipeLineStyle}" />
-                                <WrapPanel Grid.Column="5" VerticalAlignment="Center">
-                                    <StackPanel Margin="0,0,20,0">
-                                        <TextBlock Text="主驱动 S8.46" Style="{StaticResource ReadLabelStyle}" />
-                                        <TextBlock Text="{Binding CoolingMainDriveText}" Style="{StaticResource ReadValueStyle}" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,20,0">
-                                        <TextBlock Text="光陷阱 S8.41" Style="{StaticResource ReadLabelStyle}" />
-                                        <TextBlock Text="{Binding CoolingBeamTrapText}" Style="{StaticResource ReadValueStyle}" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,20,0">
-                                        <TextBlock Text="激光出口 S8.42" Style="{StaticResource ReadLabelStyle}" />
-                                        <TextBlock Text="{Binding CoolingLaserOutletText}" Style="{StaticResource ReadValueStyle}" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,20,0">
-                                        <TextBlock Text="激光驱动 S8.44" Style="{StaticResource ReadLabelStyle}" />
-                                        <TextBlock Text="{Binding CoolingLaserDriveText}" Style="{StaticResource ReadValueStyle}" />
-                                    </StackPanel>
-                                </WrapPanel>
-                                <StackPanel Grid.Column="6" VerticalAlignment="Center">
-                                    <TextBlock Text="Chiller 温度 RT.43" Style="{StaticResource ReadLabelStyle}" />
-                                    <TextBlock Text="{Binding CoolingChillerTempText}" Style="{StaticResource ReadValueStyle}" Foreground="{StaticResource SetBrush}" />
+                                <StackPanel>
+                                    <TextBlock Text="冷却水路3流量" Style="{StaticResource ReadLabelStyle}" />
+                                    <TextBlock Text="{Binding FlowCoolWaterCircuit3Text}" Style="{StaticResource ReadValueStyle}" />
                                 </StackPanel>
-                            </Grid>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -144,106 +147,177 @@
                     <Border Style="{StaticResource MZoneStyle}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="压缩空气 Compressed Air" Style="{StaticResource MZoneHeaderStyle}" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="⇥" FontSize="22" Foreground="{StaticResource SetBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{StaticResource RunBrush}" Margin="0,0,5,0" />
-                                    <TextBlock Text="S8.20" Style="{StaticResource ReadLabelStyle}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="⇥" FontSize="22" Foreground="{StaticResource SetBrush}" VerticalAlignment="Center" Margin="0,0,18,0" />
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="进气压力" Style="{StaticResource ReadLabelStyle}" />
+                                    <TextBlock Text="{Binding InletPressureText}" Style="{StaticResource ReadValueStyle}" />
                                 </StackPanel>
-                                <Border Grid.Column="2" Style="{StaticResource PipeLineStyle}" />
-                                <TextBlock Grid.Column="3" Text="⋈" FontSize="16" Foreground="{StaticResource SetBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <Border Grid.Column="4" Style="{StaticResource PipeLineStyle}" />
-                                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Ellipse Width="12" Height="12" Fill="{StaticResource FaultBrush}" Margin="0,0,5,0" />
-                                    <TextBlock Text="排气 Y8.30" Style="{StaticResource ReadLabelStyle}" />
+                                <StackPanel>
+                                    <TextBlock Text="台面压力" Style="{StaticResource ReadLabelStyle}" />
+                                    <TextBlock Text="{Binding TablePressureText}" Style="{StaticResource ReadValueStyle}" />
                                 </StackPanel>
-                                <Border Grid.Column="6" Background="{StaticResource FaultBrush}" CornerRadius="5" Padding="8,3" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <TextBlock Text="{Binding AirExhaustBadText}" FontSize="13" FontWeight="Bold" Foreground="White" />
-                                </Border>
-                                <StackPanel Grid.Column="8" VerticalAlignment="Center">
-                                    <TextBlock Text="台面气压 S8.20" Style="{StaticResource ReadLabelStyle}" />
-                                    <TextBlock Text="{Binding AirTablePressureText}" Style="{StaticResource ReadValueStyle}" />
-                                </StackPanel>
-                            </Grid>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
 
                 <!-- 温度信息 -->
-                <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,10,0,0">
+                <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,10,0,0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="温度信息（只读，超限标红）" Style="{StaticResource MZoneHeaderStyle}" />
+                        <TextBlock Grid.Row="0" Text="温度信息（只读，超限标红）" Style="{StaticResource MZoneHeaderStyle}" Margin="0,0,0,6" />
 
-                        <Border Grid.Row="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-                            <DockPanel>
-                                <Grid DockPanel.Dock="Top" Background="{StaticResource Surface2Brush}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="120" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="90" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="部件" Style="{StaticResource TempHeaderTextStyle}" Foreground="{StaticResource MutedBrush}" />
-                                    <TextBlock Grid.Column="1" Text="当前°C" Style="{StaticResource TempHeaderTextStyle}" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
-                                    <TextBlock Grid.Column="2" Text="Low" Style="{StaticResource TempHeaderTextStyle}" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
-                                    <TextBlock Grid.Column="3" Text="High" Style="{StaticResource TempHeaderTextStyle}" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
-                                </Grid>
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding TempReadings}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="120" />
-                                                            <ColumnDefinition Width="90" />
-                                                            <ColumnDefinition Width="90" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13" Padding="12,7" Foreground="{StaticResource MutedBrush}" />
-                                                        <TextBlock Grid.Column="1" Text="{Binding Value, StringFormat='{}{0:0.0}'}" Style="{StaticResource TempCellStyle}"
-                                                                   Foreground="{Binding IsBad, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E5484D|#E6EDF3'}"
-                                                                   FontWeight="{Binding IsBad, Converter={StaticResource BoolToStringConverter}, ConverterParameter='Bold|Normal'}" />
-                                                        <TextBlock Grid.Column="2" Text="{Binding Low, StringFormat='{}{0:0.0}'}" Style="{StaticResource TempCellStyle}" />
-                                                        <TextBlock Grid.Column="3" Text="{Binding High, StringFormat='{}{0:0.0}'}" Style="{StaticResource TempCellStyle}" />
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </DockPanel>
-                        </Border>
+                        <!--
+                            四列卡片网格，不出滚动条：UniformGrid 按列数把 19 个读数平均分成 5 行（最后
+                            一行 3 个，空位自动留白）；
+                            卡片是纯色块+圆角+留白（TempCardStyle），不画任何边框线，跟"表格"的视觉
+                            彻底区分开——用左侧状态点（绿=正常/红=超限）代替之前的标红数字做提示，
+                            也不再单独列 Low/High 这两个阈值数字。
+                        -->
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding TempReadings}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="4" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource TempCardStyle}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse Style="{StaticResource TempDotStyle}"
+                                                     Fill="{Binding IsBad, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E5484D|#3FB984'}" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource ReadLabelStyle}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DisplayText}" Style="{StaticResource TempValueStyle}"
+                                                           Foreground="{Binding IsBad, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E5484D|#E6EDF3'}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </Grid>
                 </Border>
             </Grid>
 
-            <!-- 机器参数配置（占位） -->
-            <Border Visibility="{Binding IsConfigSelected, Converter={StaticResource BooleanToVisibilityConverter}}"
-                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
-                    <TextBlock Text="⚙" FontSize="52" Opacity="0.5" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,0,0,10" />
-                    <TextBlock Text="机器参数配置" FontSize="16" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" Margin="0,0,0,10" />
-                    <TextBlock Text="极限值 / 报警值 / 校准参数（密码保护）——此页待设计，占位。"
-                               FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,14" />
-                    <Button Content="🔒 输入密码进入…" Command="{Binding EnterConfigCommand}" HorizontalAlignment="Center" />
-                </StackPanel>
-            </Border>
+            <!-- 机器参数配置：密码门槛（未验证）+ 真正的配置内容（验证通过），对应 Assets/服务模式_机器参数配置_原型.html -->
+            <Grid Visibility="{Binding IsConfigSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+
+                <!-- 未验证：锁图标占位 -->
+                <Border Visibility="{Binding IsConfigUnlocked, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                        <TextBlock Text="🔒" FontSize="52" Opacity="0.5" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                        <TextBlock Text="机器参数配置" FontSize="16" Foreground="{StaticResource TextBrush}" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                        <TextBlock Text="极限值 / 报警值 / 校准参数——机器参数误改可能导致设备损坏，需要维护密码才能进入。"
+                                   FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,14" />
+                        <Button Content="🔒 输入密码进入…" Command="{Binding EnterConfigCommand}" HorizontalAlignment="Center" MinHeight="48" MinWidth="170" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 验证通过：左分组 + 中参数 + 右操作列 -->
+                <Grid Visibility="{Binding IsConfigUnlocked, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="150" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左：4 个分组 -->
+                    <Border Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Padding="6" Margin="0,0,10,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding MachineParamGroups}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource GroupItemStyle}" Content="{Binding Label}"
+                                                Command="{Binding DataContext.SelectMachineParamGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Background="{Binding IsSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#241A12|Transparent'}"
+                                                BorderBrush="{Binding IsSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#8A4F2C|Transparent'}"
+                                                Foreground="{Binding IsSelected, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+
+                    <!-- 中：当前分组的参数列表 -->
+                    <Border Grid.Column="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,10,0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding SelectedMachineParamGroup.Label}" FontSize="15" FontWeight="Bold"
+                                               FontFamily="Consolas" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding SelectedMachineParamGroup.Parameters.Count, StringFormat='{}{0} 项'}"
+                                               FontSize="11" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                    <Border Grid.Column="2" HorizontalAlignment="Right" CornerRadius="12" Padding="10,3" BorderThickness="1"
+                                            BorderBrush="{Binding IsEditingMachineParams, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#2A343E'}">
+                                        <TextBlock FontSize="11"
+                                                   Text="{Binding IsEditingMachineParams, Converter={StaticResource BoolToStringConverter}, ConverterParameter='● 编辑中|只读'}"
+                                                   Foreground="{Binding IsEditingMachineParams, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#7D8B99'}" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding SelectedMachineParamGroup.Parameters}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1">
+                                                <Grid Margin="14,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="140" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{StaticResource TextBrush}" />
+                                                        <TextBlock Text="{Binding UnitLabel}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Style="{StaticResource ValueInputButtonStyle}"
+                                                            MinHeight="40" HorizontalContentAlignment="Right" FontSize="14"
+                                                            Content="{Binding ValueText}"
+                                                            Command="{Binding DataContext.EditMachineParamCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右：读取/写入/保存到文件/从文件恢复/编辑开关 -->
+                    <StackPanel Grid.Column="2">
+                        <Button Content="⟳ 读取" Style="{StaticResource OpButtonStyle}" Command="{Binding ReadMachineParamGroupCommand}" />
+                        <Button Content="⇩ 写入" Style="{StaticResource OpButtonStyle}" Command="{Binding WriteMachineParamGroupCommand}"
+                                Background="{Binding IsEditingMachineParams, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
+                                Foreground="{Binding IsEditingMachineParams, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#06120C|#7D8B99'}" />
+                        <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,2,0,12" />
+                        <Button Content="💾 保存到文件" Style="{StaticResource OpButtonStyle}" Command="{Binding SaveMachineParamsToFileCommand}" />
+                        <Button Content="📂 从文件恢复" Style="{StaticResource OpButtonStyle}" Command="{Binding RestoreMachineParamsFromFileCommand}" />
+                        <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,2,0,12" />
+                        <Button Style="{StaticResource OpButtonStyle}" Command="{Binding ToggleMachineParamEditCommand}"
+                                Content="{Binding IsEditingMachineParams, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✎ 退出编辑|✎ 编辑'}"
+                                Background="{Binding IsEditingMachineParams, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#1E2831'}"
+                                Foreground="{Binding IsEditingMachineParams, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#1A0F06|#E6EDF3'}" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
         </Grid>
 
         <!-- toast 提示条 -->

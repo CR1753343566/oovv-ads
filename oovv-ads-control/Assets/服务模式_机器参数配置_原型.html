@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>服务模式 · 机器参数配置</title>
+<style>
+:root{
+  --bg:#0E1317;--surface:#161D24;--surface2:#1E2831;--line:#2A343E;
+  --text:#E6EDF3;--muted:#7D8B99;
+  --copper:#C67B48;--copper-lo:#8A4F2C;--copper-hi:#E3A672;
+  --set:#56A8E0;--run:#3FB984;--warn:#E8A13A;--fault:#E5484D;
+  --sans:ui-sans-serif,"Segoe UI",Inter,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05080a;color:var(--text);font-family:var(--sans);
+  display:flex;align-items:center;justify-content:center;overflow:hidden}
+.num{font-family:var(--mono)}
+#screen{width:1024px;height:768px;background:var(--bg);position:relative;overflow:hidden;
+  box-shadow:0 0 0 6px #000,0 0 40px rgba(0,0,0,.8);
+  display:grid;grid-template-columns:1fr 120px;grid-template-rows:698px 70px;
+  grid-template-areas:"main nav" "msg nav";font-size:14px}
+.nav{grid-area:nav;background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column}
+.navitem{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);border-bottom:1px solid var(--line);position:relative}
+.navitem svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.6}
+.navitem span{font-size:12px}
+.navitem.active{color:var(--text);background:var(--surface2)}
+.navitem.active::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--copper)}
+.main{grid-area:main;padding:14px 16px;display:flex;flex-direction:column;overflow:hidden}
+.pagehead{display:flex;align-items:center;gap:10px;height:34px;flex:none;margin-bottom:10px}
+.pagehead h2{margin:0;font-size:20px}
+.pagehead .tag{font-size:11px;color:var(--muted);font-family:var(--mono);padding:2px 8px;border:1px solid var(--line);border-radius:6px}
+.pagebody{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.msg{grid-area:msg;background:var(--surface);border-top:1px solid var(--line);padding:6px 14px;overflow:hidden}
+.msg .row{font-family:var(--mono);font-size:12px;line-height:1.55;color:var(--muted)}
+.msg .row b{color:var(--set)}
+
+/* 子 tab */
+.svcnav{display:flex;gap:8px;flex:none}
+.svctab{padding:9px 20px;border-radius:9px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center;cursor:pointer}
+.svctab.on{border-color:var(--copper);color:var(--text);background:#241a12}
+.svcpage{flex:1;min-height:0;display:flex;flex-direction:column}
+
+/* 监测页占位 */
+.monph{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:14px}
+
+/* 配置页：左分组 + 右参数 + 右操作列 */
+.cfg{flex:1;min-height:0;display:flex;gap:10px}
+.grouplist{width:210px;flex:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:auto;padding:6px}
+.gitem{padding:7px 12px;border-radius:7px;font-size:13px;color:var(--muted);cursor:pointer;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gitem:hover{background:var(--surface2)}
+.gitem.on{background:#241a12;color:var(--text);border:1px solid var(--copper-lo)}
+.paramarea{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.paramhd{flex:none;padding:8px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.paramhd b{font-size:15px}
+.paramhd .cnt{font-size:11px;color:var(--muted);font-family:var(--mono)}
+.editflag{margin-left:auto;font-size:11px;padding:3px 10px;border-radius:12px;border:1px solid var(--line);color:var(--muted)}
+.editflag.on{border-color:var(--warn);color:var(--warn)}
+.paramlist{flex:1;min-height:0;overflow:auto;padding:2px 0}
+.prow{display:flex;align-items:center;padding:6px 14px;border-bottom:1px dashed var(--line);gap:12px}
+.prow .pn{flex:1;font-size:13px;color:var(--text)}
+.prow .pu{font-size:11px;color:var(--muted);font-family:var(--mono)}
+.prow .pv{width:130px;flex:none;text-align:right}
+.prow .pv button{width:100%;height:38px;border-radius:7px;background:var(--surface2);border:1px solid var(--line);color:var(--text);font-family:var(--mono);font-size:14px;text-align:right;padding:0 12px;cursor:default}
+.prow .pv button.editable{border-color:var(--copper-lo);color:var(--copper-hi);cursor:pointer}
+.prow .pv button.editable:hover{background:#241a12}
+
+.oplist{width:150px;flex:none;display:flex;flex-direction:column;gap:10px}
+.opbtn{height:52px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.opbtn:hover{border-color:var(--copper-lo)}
+.opbtn.on{background:var(--warn);color:#1a0f06;border:none;font-weight:700}
+.opbtn.primary{background:var(--run);color:#06120c;border:none;font-weight:700}
+.opbtn:disabled{opacity:.4;cursor:not-allowed}
+.opsep{height:1px;background:var(--line);margin:4px 0}
+
+/* 密码遮罩 */
+.lockmask{position:absolute;inset:0;background:rgba(5,8,10,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:20}
+.lockmask .li{font-size:52px;color:var(--copper-hi);opacity:.6}
+.lockmask .lt{font-size:16px}.lockmask .ld{font-size:13px;color:var(--muted)}
+.pwbox{display:flex;gap:8px;align-items:center}
+.pwdisp{width:160px;height:46px;background:var(--surface2);border:1px solid var(--line);border-radius:8px;font-family:var(--mono);font-size:22px;text-align:center;line-height:46px;letter-spacing:6px}
+
+/* 数字键盘 */
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:30}
+.overlay.open{display:flex}
+.dialog{width:300px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dialog .h{padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center}
+.dialog .h .x{margin-left:auto;color:var(--muted);cursor:pointer}
+.dialog .b{padding:16px}
+.kp-val{font-family:var(--mono);font-size:26px;text-align:right;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:12px;min-height:52px}
+.kp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kp-grid button{padding:16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:18px;font-family:var(--mono);min-height:54px;cursor:pointer}
+.kp-grid .ok{grid-column:span 3;background:var(--run);color:#06120c;font-weight:700}
+.toast{position:absolute;bottom:90px;left:50%;transform:translateX(-50%);background:var(--copper);color:#1a0f06;padding:10px 20px;border-radius:10px;font-weight:700;opacity:0;transition:opacity .2s;z-index:40}
+.toast.show{opacity:1}
+.toast.ok{background:var(--run);color:#06120c}
+</style>
+</head>
+<body>
+<div id="screen">
+  <div class="nav" id="nav"></div>
+  <div class="main">
+    <div class="pagehead"><h2>服务模式</h2><span class="tag">FR-SVC</span></div>
+    <div class="pagebody">
+      <div class="svcnav">
+        <div class="svctab" onclick="svcTab='monitor';render()" id="t-mon">监测</div>
+        <div class="svctab on" onclick="svcTab='config';render()" id="t-cfg">机器参数配置</div>
+      </div>
+      <div class="svcpage" id="svcpage"></div>
+    </div>
+  </div>
+  <div class="msg">
+    <div class="row">01.09.2026 10:43:07 - <b>I2010</b> MachineControl: 功能已解锁.</div>
+    <div class="row">01.09.2026 10:42:07 - <b>I2002</b> Simulation ends initialization.</div>
+    <div class="row">01.09.2026 10:41:26 - <b>W0013</b> ServoControl: Safe mode is activated.</div>
+  </div>
+
+  <!-- 数字键盘 -->
+  <div class="overlay" id="keypad"><div class="dialog">
+    <div class="h"><b id="kpTitle">输入</b><span class="x" onclick="closeKeypad()">✕</span></div>
+    <div class="b"><div class="kp-val num" id="kpVal">0</div>
+      <div class="kp-grid">
+        <button onclick="kp('7')">7</button><button onclick="kp('8')">8</button><button onclick="kp('9')">9</button>
+        <button onclick="kp('4')">4</button><button onclick="kp('5')">5</button><button onclick="kp('6')">6</button>
+        <button onclick="kp('1')">1</button><button onclick="kp('2')">2</button><button onclick="kp('3')">3</button>
+        <button onclick="kp('-')">±</button><button onclick="kp('0')">0</button><button onclick="kp('←')">←</button>
+        <button onclick="kp('C')" style="color:var(--warn)">C</button>
+        <button class="ok" onclick="kpOk()">✓ 确认</button>
+      </div>
+    </div>
+  </div></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+const IC={
+  init:'<path d="M4 12a8 8 0 1 0 8-8"/><path d="M12 4v4"/>',
+  roll:'<rect x="5" y="9" width="14" height="6" rx="2"/><path d="M2 12h3M19 12h3"/>',
+  engrave:'<path d="M4 20l10-10 3 3-10 10H4z"/><path d="M14 6l3 3"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  debug:'<path d="M9 6h6M8 10h8M9 18a3 3 0 0 0 6 0v-8H9z"/>',
+  service:'<path d="M14 6a4 4 0 0 1-5 5l-5 5 2 2 5-5a4 4 0 0 1 5-5z"/>'
+};
+const S=p=>`<svg viewBox="0 0 24 24">${p}</svg>`;
+const NAV=[['init','初始化',IC.init],['roll','版辊尺寸',IC.roll],['engrave','雕刻',IC.engrave],
+  ['settings','设置',IC.settings],['debug','系统调试',IC.debug],['service','服务模式',IC.service]];
+document.getElementById('nav').innerHTML=NAV.map(([k,l,ic])=>
+  `<div class="navitem ${k==='service'?'active':''}">${S(ic)}<span>${l}</span></div>`).join('');
+
+/* ===== 参数分组（仅截图中给出具体参数的 4 组；label 已去 machine_data_ 前缀）===== */
+const GROUPS=[
+  {key:'laser_carriage',label:'laser_carriage',params:[
+    ['Fast speed with opened hood','µm/s',33000],['Medium speed','µm/s',50000],['Slow speed','µm/s',5000],
+    ['Acceleration','',250000],['Deceleration','',500000],['Quick stop deceleration','',1000000],
+    ['Max stroke','µm',3000000],['Center position','µm',2260000],['Home position','µm',0],
+    ['Minimal support distance','µm',600000],['Offset laser carriage','µm',-5861000],['Offset light sense','µm',6173000],
+    ['Left park position','µm',140000],['Right park position','µm',4300000],['Position window','µm',0],
+    ['Left Threshold','µm',0],['Right Threshold','µm',3500000],['Left Threshold Pivot','µm',0],['Left Threshold Tjc','µm',0]]},
+  {key:'bearing_block',label:'bearing_block',params:[
+    ['Fast speed','',3000],['Slow speed','',500],['Acceleration','',400],['Deceleration','',400],['Quick stop deceleration','',400],
+    ['Maximum radial position','µm',240000],['Steps per turn','',200],['Max current','mA',1500],['Reduced current','mA',500],
+    ['Voltage','mV',24000],['Laser pointer offset radial','µm',-100000],['Laser pointer offset axial','µm',201000],['Focus','µm',100000]]},
+  {key:'temperature',label:'temperature',params:[
+    ['Chiller on - laser','1/1000 °C',26000],['Chiller off - laser','1/1000 °C',23000],['Chiller on - laser (2)','1/1000 °C',18000],
+    ['Chiller on - cooling water','1/1000 °C',26000],['Chiller off - cooling water','1/1000 °C',23000],['Chiller on - cooling water (2)','1/1000 °C',18000],
+    ['Chiller off delay','s',900],['Chiller on delay','s',0],['Fan hood temperature regulator','1/1000 °C',500],
+    ['Offset BTfiber1 - fiber exit 1','1/1000 °C',-600],['Offset BTfiber2 - fiber exit 2','1/1000 °C',-600],
+    ['Offset BTAOM - AOM','1/1000 °C',-400],['Offset BTAUX - AUX','1/1000 °C',0],
+    ['Offset BT610 - mirror beam dump','1/1000 °C',-900],['Offset BT612 - mirror head','1/1000 °C',-800],
+    ['Offset BT616 - head','1/1000 °C',-700],['Offset BT613 - absorber plate 2','1/1000 °C',-500],
+    ['Offset BT401 - DBB belt side','1/1000 °C',0],['Offset BT402 - DBB cylinder side','1/1000 °C',0]]},
+  {key:'air_pressure',label:'air_pressure',params:[
+    ['Pressure on Y8.30 - drain air','hPa',2500],['Pressure off Y8.30 - drain air','hPa',100],
+    ['Pressure on Y8.31 - spray fluid','hPa',2000],['Pressure off Y8.31 - spray fluid','hPa',0],['Pressure ok Y8.31 - spray fluid','hPa',550],
+    ['Value Cross Jet On','',1500],['Value Cross Jet Off','',0]]},
+];
+
+let svcTab='config';
+let curGroup='laser_carriage';
+let editing=false;
+let unlocked=false;   // 密码是否已通过
+
+function render(){
+  document.getElementById('t-mon').classList.toggle('on',svcTab==='monitor');
+  document.getElementById('t-cfg').classList.toggle('on',svcTab==='config');
+  const pg=document.getElementById('svcpage');
+  if(svcTab==='monitor'){ pg.innerHTML=`<div class="monph">监测页（冷却水 / 压缩空气管路示意 + 温度表）— 见服务模式监测原型</div>`; return; }
+  pg.innerHTML=cfgView();
+  if(svcTab==='config' && !unlocked) renderLock();
+}
+function cfgView(){
+  const g=GROUPS.find(x=>x.key===curGroup)||GROUPS[0];
+  const groups=GROUPS.map(x=>`<div class="gitem ${x.key===curGroup?'on':''}" onclick="curGroup='${x.key}';render()">${x.label}</div>`).join('');
+  const rows=g.params.map((p,i)=>{
+    const [name,unit,val]=p;
+    const canEdit=editing;
+    return `<div class="prow">
+      <span class="pn">${name}${unit?` <span class="pu">[${unit}]</span>`:''}</span>
+      <span class="pv"><button class="${canEdit?'editable':''}" ${canEdit?`onclick="editParam('${g.key}',${i},'${name.replace(/'/g,'')}','${unit}')"`:''}>${fmt(val)}</button></span>
+    </div>`;
+  }).join('');
+  return `<div class="cfg">
+    <div class="grouplist">${groups}</div>
+    <div class="paramarea">
+      <div class="paramhd"><b>${g.label}</b><span class="cnt">${g.params.length} 项</span>
+        <span class="editflag ${editing?'on':''}">${editing?'● 编辑中':'只读'}</span></div>
+      <div class="paramlist">${rows}</div>
+    </div>
+    <div class="oplist">
+      <button class="opbtn" onclick="toast('已从 PLC 读取',true)">⟳ 读取</button>
+      <button class="opbtn ${editing?'primary':''}" ${editing?'':'disabled'} onclick="doWrite()">⇩ 写入</button>
+      <div class="opsep"></div>
+      <button class="opbtn" onclick="toast('已保存到文件',true)">💾 保存到文件</button>
+      <button class="opbtn" onclick="toast('已从文件恢复',true)">📂 从文件恢复</button>
+      <div class="opsep"></div>
+      <button class="opbtn ${editing?'on':''}" onclick="toggleEdit()">✎ ${editing?'退出编辑':'编辑'}</button>
+    </div>
+  </div>`;
+}
+function fmt(v){ return (typeof v==='number')? v.toLocaleString('en-US') : v; }
+function toggleEdit(){ editing=!editing; toast(editing?'已进入编辑模式':'已退出编辑'); render(); }
+function doWrite(){ editing=false; toast('参数已写入 PLC',true); render(); }
+
+/* 密码 */
+let pwBuf='';
+function renderLock(){
+  const pg=document.getElementById('svcpage');
+  const lock=document.createElement('div'); lock.className='lockmask'; lock.id='lockmask';
+  lock.innerHTML=`<div class="li">🔒</div><div class="lt">机器参数配置 · 密码保护</div>
+    <div class="ld">机器参数误改可能导致设备损坏，请输入维护密码</div>
+    <div class="pwbox"><div class="pwdisp" id="pwdisp">${'•'.repeat(pwBuf.length)}</div></div>
+    <div class="kp-grid" style="width:240px">
+      ${[7,8,9,4,5,6,1,2,3].map(n=>`<button onclick="pwKey('${n}')">${n}</button>`).join('')}
+      <button onclick="pwKey('C')" style="color:var(--warn)">C</button>
+      <button onclick="pwKey('0')">0</button>
+      <button onclick="pwKey('ok')" style="background:var(--run);color:#06120c;font-weight:700">✓</button>
+    </div>
+    <div class="ld">演示密码：1234</div>`;
+  lock.querySelector('.kp-grid').style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:240px';
+  lock.querySelectorAll('.kp-grid button').forEach(b=>b.style.cssText='padding:14px;border-radius:9px;background:var(--surface2);border:1px solid var(--line);font-size:18px;font-family:var(--mono);cursor:pointer;color:var(--text)');
+  pg.appendChild(lock);
+}
+function pwKey(k){
+  if(k==='C')pwBuf='';
+  else if(k==='ok'){ if(pwBuf==='1234'){unlocked=true;pwBuf='';toast('验证通过',true);render();} else {toast('密码错误');pwBuf='';render();} return; }
+  else if(pwBuf.length<6) pwBuf+=k;
+  const d=document.getElementById('pwdisp'); if(d)d.textContent='•'.repeat(pwBuf.length);
+}
+
+/* 数字键盘改参数 */
+let kpBuf='',kpTarget=null;
+function editParam(gkey,i,name,unit){
+  kpTarget={gkey,i}; const g=GROUPS.find(x=>x.key===gkey); kpBuf=String(g.params[i][2]);
+  document.getElementById('kpTitle').textContent=`${name}${unit?'（'+unit+'）':''}`;
+  document.getElementById('kpVal').textContent=kpBuf; document.getElementById('keypad').classList.add('open');
+}
+function kp(d){ if(d==='C')kpBuf=''; else if(d==='←')kpBuf=kpBuf.slice(0,-1);
+  else if(d==='-'){ kpBuf=kpBuf.startsWith('-')?kpBuf.slice(1):'-'+kpBuf; }
+  else kpBuf+=d; document.getElementById('kpVal').textContent=kpBuf||'0'; }
+function kpOk(){ if(kpTarget){ const g=GROUPS.find(x=>x.key===kpTarget.gkey); g.params[kpTarget.i][2]=parseFloat(kpBuf)||0; } closeKeypad(); render(); }
+function closeKeypad(){ document.getElementById('keypad').classList.remove('open'); }
+
+let tt;function toast(m,ok){const t=document.getElementById('toast');t.textContent=m;t.className='toast show'+(ok?' ok':'');clearTimeout(tt);tt=setTimeout(()=>t.className='toast',1600);}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="CylinderEditStatusStruct" Id="{c53699d7-566d-4eb0-9cb2-1c317ad45abe}">
+    <Declaration><![CDATA[(*
+	对应上位机 oovv-ads-control 里的 Models/AdsData/CylinderEditStatusStruct.cs，
+	符号路径：GVL.ADSData.CylinderEdit（Roll 页面：版辊尺寸编辑）。
+	字段顺序、类型要和 C# 那边的 struct 保持一致，改动时两边一起改。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.0.xlsx Sheet1 第 27-43 行，
+	对应需求文档《版辊尺寸页_变量映射需求》V1.0。
+*)
+TYPE CylinderEditStatusStruct :
+STRUCT
+	Ready						:BOOL;	// 可执行版辊尺寸编辑
+	SetPerimeter				:REAL;	// 设置周长 mm（读写，HMI 数字键盘写入）
+	SetLength					:REAL;	// 设置版长 mm（读写）
+	SetLineSpeed				:REAL;	// 设置线速度 m/s（读写）
+	SetRotateSpeed				:REAL;	// 设置角速度 rpm（读写）
+	ActualLeftDynamicBalance	:REAL;	// 实际左动平衡值（只读）
+	ActualRightDynamicBalance	:REAL;	// 实际右动平衡值（只读）
+	ActualLeftRunOut			:REAL;	// 实际左跳动值（只读）
+	ActualRightRunOut			:REAL;	// 实际右跳动值（只读）
+	ActualMiddleRunOut			:REAL;	// 实际中跳动值（只读）
+	ActualPerimeter				:REAL;	// 实际周长 mm（只读，与手输周长比对）
+	EnableStartCheck			:BOOL;	// 可执行开始检测 0-不可执行 1-可执行
+	EnablePerimeterCheck		:BOOL;	// 可执行周长检测
+	EnableRunOutCheck			:BOOL;	// 可执行跳动检测
+	StartCheck					:BOOL;	// 开始检测命令（读写）写1开始，完成后 PLC 自复位
+	PerimeterCheck				:BOOL;	// 周长检测命令（读写）同上
+	RunOutCheck					:BOOL;	// 跳动检测命令（读写）同上
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

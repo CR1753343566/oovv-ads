@@ -15,6 +15,12 @@ namespace oovv_ads_control.ViewModels.Pages
 
         public string Title => "连接中";
 
+        public bool HasHeaderBadge => false;
+
+        public string HeaderBadgeText => string.Empty;
+
+        public bool HeaderBadgeIsPositive => false;
+
         public double Progress
         {
             get => _progress;

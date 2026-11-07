@@ -76,8 +76,16 @@
         <Rectangle Canvas.Left="412" Canvas.Top="264" Width="32" Height="5" Fill="{StaticResource CopperLoBrush}" />
 
         <!-- 起雕 X/Y 标注线（简化：不画箭头符号） -->
-        <Line X1="240" Y1="250" X2="300" Y2="250" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" />
-        <Line X1="340" Y1="240" X2="340" Y2="258" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" />
+        <!-- 起雕 X/Y 标注线（简化：不画箭头符号） -->
+        <Line X1="250" Y1="190" X2="250" Y2="170" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="300" Y1="170" X2="300" Y2="210" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="250" Y1="180" X2="300" Y2="180" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="275" Y1="180" X2="302" Y2="146" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+
+        <Line X1="310" Y1="191" X2="330" Y2="191" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="310" Y1="208" X2="330" Y2="208" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="320" Y1="191" X2="320" Y2="208" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="320" Y1="200" X2="420" Y2="146" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
 
         <!-- 版辊长度/周长标注 -->
         <Line X1="240" Y1="392" X2="660" Y2="392" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.3" />

@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="MotionInitStatusStruct" Id="{75504488-967d-4d8e-85c5-f1d8fa6165c3}">
+    <Declaration><![CDATA[(*
+	对应上位机 oovv-ads-control 里的 Models/AdsData/MotionInitStatusStruct.cs，
+	符号路径：GVL.ADSData.MotionInit（Init 页面：轴初始化 / 回零位 / 点动运动）。
+	字段顺序、类型要和 C# 那边的 struct 保持一致，改动时两边一起改。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.1.xlsx Sheet1 第 1-26 行。
+	V1.1 变更：HomeReady/HomeCommandAllAxis/HomeStatusAllAxis 改名为 ZeroReady/ZeroCommandAllAxis/
+	ZeroStatusAllAxis；原来加在末尾的 SetSpeedXAxis/SetRotateSpeedYAxis/SetLineSpeedYAxis 三项删掉——
+	证实不属于这个 struct，真正的 X/Y/Z 轴手动速度设置在 GVL.gPersistentVar.Motion.ManualSpeedAxisX/Y/Z
+	（变量表 Sheet1 第 27-29 行），这个 GVL 目前还没有对应的 PLC DUT。
+*)
+TYPE MotionInitStatusStruct :
+STRUCT
+	Ready					:BOOL;	// 可执行初始化
+	InitCommandAxisX		:BOOL;	// X轴初始化命令（读写）0-停止/结束 1-开始
+	InitCommandAxisY		:BOOL;	// Y轴初始化命令（读写）
+	InitCommandAxisZ		:BOOL;	// Z轴初始化命令（读写）
+	InitStatusAxisX			:BOOL;	// X轴初始化状态 0-未初始化 1-已初始化
+	InitStatusAxisY			:BOOL;	// Y轴初始化状态
+	InitStatusAxisZ			:BOOL;	// Z轴初始化状态
+	ZeroReady				:BOOL;	// 可执行回零位 0-不可执行 1-可执行
+	ZeroCommandAllAxis		:BOOL;	// 所有轴回零位命令（读写）0-停止/结束 1-开始
+	ZeroStatusAllAxis		:BOOL;	// 所有轴回零位状态 0-未回零 1-已回零
+	MoveEnableXAxis			:BOOL;	// 可执行X轴运动
+	MoveEnableYAxis			:BOOL;	// 可执行Y轴运动
+	MoveEnableZAxis			:BOOL;	// 可执行Z轴运动
+	MoveLeftXAxis			:BOOL;	// X轴左移命令（读写）0-停止/结束 1-开始
+	MoveRightXAxis			:BOOL;	// X轴右移命令（读写）
+	MoveClockwiseYAxis		:BOOL;	// Y轴顺时针旋转命令（读写）
+	MoveAnticlockwiseYAxis	:BOOL;	// Y轴逆时针旋转命令（读写）
+	MoveBackwardZAxis		:BOOL;	// Z轴后退命令（读写）
+	MoveForwardZAxis		:BOOL;	// Z轴前进命令（读写）
+	ActualSpeedXAxis		:REAL;	// X轴实际速度（m/min）
+	ActualPositionXAxis		:REAL;	// X轴实际位置（mm）
+	ActualLineSpeedYAxis	:REAL;	// Y轴实际线速度（m/s）
+	ActualRotateSpeedYAxis	:REAL;	// Y轴实际角速度（rpm）
+	ActualPositionYAxis		:REAL;	// Y轴实际位置（°）
+	ActualSpeedZAxis		:REAL;	// Z轴实际速度（mm/s）
+	ActualPositionZAxis		:REAL;	// Z轴实际位置（mm）
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

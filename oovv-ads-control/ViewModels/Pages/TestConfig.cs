@@ -1,15 +1,16 @@
 namespace oovv_ads_control.ViewModels.Pages
 {
     /// <summary>
-    /// 系统调试页四种测试共用的一份参数存储，对应原型 state.test.cfg。纯数据类，不需要通知——
+    /// 系统调试页一种测试模式自己的一份参数存储，对应原型 state.test.cfg——但原型四种模式共用一个
+    /// cfg，本项目改成每种模式（DebugViewModel 里 _focusCfg/_offsetCfg/_delayCfg/_tailingCfg）
+    /// 各自持有独立实例，互不共享，切换 tab 不会带出别的模式上次改过的值。纯数据类，不需要通知——
     /// 界面上真正绑定显示的是 TestField.Value，这里只是 TestField 编辑弹窗读写的落地存储。
     /// 初始值照抄原型 cfg 对象字面量。
     /// </summary>
     public sealed class TestConfig
     {
-        public double W { get; set; } = 90;
-        public double Hz { get; set; } = 1300;
-        public double Ns { get; set; } = 120;
+        /// <summary>正在编辑激光1还是激光2，只有单激光测试（焦距/拖影）用，Offset/延迟忽略。</summary>
+        public int TLaser { get; set; } = 1;
 
         public double W1 { get; set; } = 90;
         public double Hz1 { get; set; } = 1300;

@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <POU Name="GVL" Id="{4ad81832-c77a-4f1c-a48a-382d257af659}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM GVL
+VAR
+	ADSData : ADSData_Struct;
+	gPersistentVar : GPersistentVarStruct;	// X/Y/Z 三轴手动设置速度等持久化变量，变量表 V1.1 新增
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[]]></ST>
+    </Implementation>
+    <LineIds Name="GVL">
+      <LineId Id="5" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

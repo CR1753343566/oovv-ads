@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="ServiceModeStruct" Id="{3db29ab4-687b-45e0-8fb3-ed321d0c9853}">
+    <Declaration><![CDATA[(*
+	Service 页（服务模式）的根结构，符号路径：GVL.ADSData.ServiceMode。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.0.xlsx Sheet1 第 233-270 行。
+	目前只落地了"监测"tab 需要的 Ready + PFT；"机器参数配置"tab（MachineParaConfig.LaserCarriage，
+	第 258-270 行，14 个可读写 REAL）上位机那边先按单个变量 Read/Write，没有打包整体订阅，
+	这里先留空，等要做整包读写再补成员。
+*)
+TYPE ServiceModeStruct :
+STRUCT
+	Ready	:BOOL;					// 可执行服务模式（只读）
+	PFT		:ServiceModePftStruct;	// 气压&水流量&温度（只读，整包订阅，见 ServiceModePftStruct）
+	// TODO MachineParaConfig :...;	// 机器参数配置·激光滑架，第 258-270 行，上位机目前单个变量读写
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -61,6 +61,12 @@ namespace oovv_ads_control.ViewModels.Pages
 
         public string Title => "仪表盘";
 
+        public bool HasHeaderBadge => false;
+
+        public string HeaderBadgeText => string.Empty;
+
+        public bool HeaderBadgeIsPositive => false;
+
         public bool IsConnected => _connectionManager.IsConnected;
 
         public bool Param026

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="CarveItemStruct" Id="{4894b8a1-321d-48b8-8749-155e3d2ac6f2}">
+    <Declaration><![CDATA[(*
+	雕刻页（Engrave）的整包数据，符号路径：GVL.ADSData.CarveItem。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.1.xlsx Sheet1 第 50-76 行（序号 44-70，共 27 项）。
+
+	注意：上位机侧没有一个跟这个结构体一一对应的 C# struct——因为中间的 EngravingFileParameter
+	里第一个字段是 STRING，含引用类型的 C# struct 不能用于 MemoryMarshal.Read。上位机改成按
+	"连续内存分段"订阅，一共三段，字段顺序必须跟下面保持一致，否则偏移会错：
+	  1. Models/AdsData/CarveItemStatusStruct.cs       <- 订阅 GVL.ADSData.CarveItem（只订开头 11 个字段）
+	  2. Models/AdsData/CarveItemFileParameterStruct.cs<- 订阅 ....EngravingFileParameter.X（往后 10 个字段）
+	  3. Models/AdsData/CarveItemCommandStatusStruct.cs<- 订阅 ....CarveItem.EnableStartCarve（往后 5 个字段）
+	FileName 不在上述任何一段里，单独走 PlcVariable<string> 读写。
+	所以：开头 11 个字段、EngravingFileParameter 的位置、尾部 5 个字段这三段的<b>相对顺序</b>
+	是上位机解析的前提，插入/删除字段时务必同步改 C# 那三个 struct。
+*)
+TYPE CarveItemStruct :
+STRUCT
+	Ready					:BOOL;	// 可执行雕刻（只读）
+	SetPerimeter			:REAL;	// 设置周长（读写）
+	SetLength				:REAL;	// 设置版长（读写）
+	SetLineSpeed			:REAL;	// 设置线速度 m/s（读写）
+	SetRotateSpeed			:REAL;	// 设置角速度 rpm（读写）
+	ActualPowerLaser1		:REAL;	// 激光1功率 W（只读）
+	ActualFreqLaser1		:REAL;	// 激光1频率 Hz（只读）
+	ActualPulseLaser1		:REAL;	// 激光1脉宽 ns（只读）
+	ActualPowerLaser2		:REAL;	// 激光2功率 W（只读）
+	ActualFreqLaser2		:REAL;	// 激光2频率 Hz（只读）
+	ActualPulseLaser2		:REAL;	// 激光2脉宽 ns（只读）
+
+	EngravingFileParameter	:EngravingFileParameterStruct;	// 雕刻文件参数，见该 DUT 的注释
+
+	EnableStartCarve		:BOOL;	// 可执行开始雕刻（只读）
+	EnableCancelCarve		:BOOL;	// 可执行取消雕刻（只读）
+	StartCarve				:BOOL;	// 开始雕刻命令（读写）写1开始
+	CancelCarve				:BOOL;	// 取消雕刻命令（读写）写1取消
+	WorkStatus				:UINT;	// 雕刻状态信息（读写）状态索引表待 PLC 侧提供
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

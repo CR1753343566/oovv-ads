@@ -17,6 +17,9 @@
             <Setter Property="FontSize" Value="24" />
             <Setter Property="Margin" Value="4" />
             <Setter Property="MinHeight" Value="64" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
         </Style>
     </UserControl.Resources>
     <Grid>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="ADSData_Struct" Id="{1c2e4539-914f-443c-a073-2d2ae0e9c01b}">
+    <Declaration><![CDATA[(*
+	滚筒激光雕刻系统 HMI<->PLC 的总入口结构体，对应变量表里所有 GVL.ADSData.* 路径的根。
+	每个子结构对应上位机的一个页面，随需求文档逐个到位再补充成员，成员名必须和
+	上位机 PlcVariables.AdsData 里登记的子结构名一致（大小写也要一致，ADS 符号解析虽然
+	不区分大小写，但两边代码里保持一致方便对照）。
+*)
+TYPE ADSData_Struct :
+STRUCT
+	MotionInit		:MotionInitStatusStruct;	// Init 页，需求文档 V1.0 已确认
+	CylinderEdit	:CylinderEditStatusStruct;	// Roll 页，需求文档 V1.0 已确认
+	CarveItem		:CarveItemStruct;	// Engrave 页，变量表 V1.1 第 50-76 行（含 EngravingFileParameter 子结构，里面有 STRING）
+	// TODO SystemSet		:SystemSetStatusStruct;	// Settings 页，等需求文档
+	// TODO SystemDebug	:...;	// Debug 页，四个测试子表单目前设计成单独变量，不是整体 struct，等需求文档
+	ServiceMode		:ServiceModeStruct;	// Service 页，监测tab（Ready+PFT）已确认，机器参数配置tab 待定
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

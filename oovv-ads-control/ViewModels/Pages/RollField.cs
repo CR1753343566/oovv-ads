@@ -38,6 +38,6 @@ namespace oovv_ads_control.ViewModels.Pages
             }
         }
 
-        public string DisplayText => Value.HasValue ? $"{Value.Value:0.##} {Unit}" : "—";
+        public string DisplayText => Value.HasValue ? $"{Value.Value:0.##} {Unit}" : $"-- {Unit}";
     }
 }

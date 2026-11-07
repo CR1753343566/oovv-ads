@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="ServiceModePftStruct" Id="{3dba482f-3934-420e-80e1-d51f2d86e0ad}">
+    <Declaration><![CDATA[(*
+	对应上位机 oovv-ads-control 里的 Models/AdsData/ServiceModePftStruct.cs，
+	符号路径：GVL.ADSData.ServiceMode.PFT（Service 页面"监测"tab：气压&水流量&温度，24 项全部只读）。
+	字段顺序、类型要和 C# 那边的 struct 保持一致，改动时两边一起改。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.0.xlsx Sheet1 第 234-257 行。
+*)
+TYPE ServiceModePftStruct :
+STRUCT
+	InletPressure					:REAL;	// 进气压力 Bar（只读）
+	TablePressure					:REAL;	// 台面压力 Bar（只读）
+	FlowCoolWaterCircuit1			:REAL;	// 冷却水路1流量 L/min（只读）
+	FlowCoolWaterCircuit2			:REAL;	// 冷却水路2流量 L/min（只读）
+	FlowCoolWaterCircuit3			:REAL;	// 冷却水路3流量 L/min（只读）
+	TemperatureLens1				:REAL;	// 镜片1温度 ℃（只读）
+	TemperatureLens2				:REAL;	// 镜片2温度 ℃（只读）
+	TemperatureLens3				:REAL;	// 镜片3温度 ℃（只读）
+	TemperatureAOM1					:REAL;	// AOM1温度 ℃（只读）
+	TemperatureLaser1				:REAL;	// 激光1温度 ℃（只读）
+	TemperatureEmittingHeadLaser1	:REAL;	// 激光发射头1温度 ℃（只读）
+	TemperatureBeamCollector1		:REAL;	// 光束收集器1温度 ℃（只读）
+	TemperatureBeamReducerLens1		:REAL;	// 缩束镜片1温度 ℃（只读）
+	TemperatureBeamPickupMirror1	:REAL;	// 拾束镜1温度 ℃（只读）
+	TemperatureShutter				:REAL;	// 快门温度 ℃（只读）
+	TemperatureLens4				:REAL;	// 镜片4温度 ℃（只读）
+	TemperatureLens5				:REAL;	// 镜片5温度 ℃（只读）
+	TemperatureLens6				:REAL;	// 镜片6温度 ℃（只读）
+	TemperatureAOM2					:REAL;	// AOM2温度 ℃（只读）
+	TemperatureLaser2				:REAL;	// 激光2温度 ℃（只读）
+	TemperatureEmittingHeadLaser2	:REAL;	// 激光发射头2温度 ℃（只读）
+	TemperatureBeamCollector2		:REAL;	// 光束收集器2温度 ℃（只读）
+	TemperatureBeamReducerLens2		:REAL;	// 缩束镜片2温度 ℃（只读）
+	TemperatureBeamPickupMirror2	:REAL;	// 拾束镜2温度 ℃（只读）
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

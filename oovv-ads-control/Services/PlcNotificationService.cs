@@ -82,13 +82,62 @@ namespace oovv_ads_control.Services
             return new Unsubscriber(this, id);
         }
 
+        /// <summary>
+        /// 单个订阅注册失败后的重试节奏：从 2 秒开始翻倍，封顶 20 秒。真实场景是"路由器/PLC 运行时
+        /// 重启后，ADS 路由先恢复、PLC 应用程序的符号表还没重新发布完"——ReadStateAsync 能成功、
+        /// 连接看起来正常，但这一刻去 AddDeviceNotificationAsync 会报 DeviceSymbolNotFound，
+        /// 过几秒符号表就绪后重试就能成功，不是永久性错误，所以要重试而不是放弃。
+        /// </summary>
+        private static readonly TimeSpan RegisterRetryInitialDelay = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan RegisterRetryMaxDelay = TimeSpan.FromSeconds(20);
+
         private async Task RegisterAsync(Guid id, Subscription subscription)
+        {
+            if (await TryRegisterOnceAsync(id, subscription))
+                return;
+
+            _ = RetryRegisterLoopAsync(id, subscription);
+        }
+
+        /// <summary>
+        /// 单个订阅注册一直失败时的后台重试循环。每次醒来先确认订阅还在登记表里、句柄还是空的、
+        /// 且连接仍然是 Connected 才会真的去重试——连接如果又断了，这里主动退出，
+        /// 交给下一次 HandleConnected -> ReregisterAllAsync 整体重来，不要跟那边的重连撞在一起。
+        /// </summary>
+        private async Task RetryRegisterLoopAsync(Guid id, Subscription subscription)
+        {
+            var delay = RegisterRetryInitialDelay;
+
+            while (true)
+            {
+                await Task.Delay(delay);
+
+                bool stillPending;
+                lock (_gate)
+                {
+                    stillPending = _subscriptions.ContainsKey(id) && subscription.Handle == null;
+                }
+
+                if (!stillPending || !_connectionManager.IsConnected)
+                    return;
+
+                Logger.Information("重试注册订阅 {VariableName}", subscription.VariableName);
+
+                if (await TryRegisterOnceAsync(id, subscription))
+                    return;
+
+                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, RegisterRetryMaxDelay.TotalSeconds));
+            }
+        }
+
+        /// <summary>真正发起一次 AddDeviceNotificationAsync。成功返回 true 并更新句柄表；失败/异常都只记日志，不抛出，交给调用方决定要不要重试。</summary>
+        private async Task<bool> TryRegisterOnceAsync(Guid id, Subscription subscription)
         {
             var connection = _connectionManager.Connection;
             if (connection == null)
             {
                 Logger.Debug("RegisterAsync 跳过 {VariableName}：Connection 为 null", subscription.VariableName);
-                return;
+                return false;
             }
 
             try
@@ -98,9 +147,9 @@ namespace oovv_ads_control.Services
 
                 if (!result.Succeeded)
                 {
-                    Logger.Warning("AddDeviceNotificationAsync 失败：{VariableName} -> {ErrorCode}（符号路径大概率不对，或者类型/size 对不上）",
+                    Logger.Warning("AddDeviceNotificationAsync 失败：{VariableName} -> {ErrorCode}（符号路径大概率不对/类型或 size 对不上，也可能是 PLC 刚重启、符号表还没就绪，稍后会自动重试）",
                         subscription.VariableName, result.ErrorCode);
-                    return;
+                    return false;
                 }
 
                 lock (_gate)
@@ -109,7 +158,7 @@ namespace oovv_ads_control.Services
                     if (!_subscriptions.ContainsKey(id))
                     {
                         _ = connection.DeleteDeviceNotificationAsync(result.Handle, CancellationToken.None);
-                        return;
+                        return true;
                     }
 
                     subscription.Handle = result.Handle;
@@ -118,11 +167,12 @@ namespace oovv_ads_control.Services
 
                 Logger.Information("AddDeviceNotificationAsync 成功：{VariableName} -> handle={Handle}",
                     subscription.VariableName, result.Handle);
+                return true;
             }
             catch (Exception ex)
             {
-                // 注册失败（变量名不存在、连接又断了……）：不重试，等下一次连接变为 Connected 再补注册一次
                 Logger.Warning(ex, "RegisterAsync 抛异常：{VariableName}", subscription.VariableName);
+                return false;
             }
         }
 
@@ -160,24 +210,35 @@ namespace oovv_ads_control.Services
         {
             Logger.Information("连接已确认可用，重新注册所有订阅");
             AttachToCurrentConnection();
-            _ = ReregisterAllAsync();
+            _ = ReregisterAllSafeAsync();
         }
 
         private void HandleDisconnected()
         {
-            // 连接不再可用：旧句柄大概率已经失效，清空缓存，避免之后拿过期句柄去 Delete
-            Logger.Information("连接已断开，清空句柄缓存");
+            // 连接不再可用：旧句柄大概率已经失效，清空缓存，避免之后拿过期句柄去 Delete。
+            // 同时立刻从旧 Connection 上解绑 AdsNotification 并清空 _attachedConnection——
+            // 不等到下次 AttachToCurrentConnection 再顺带处理，让"当前是否挂着事件"这件事
+            // 任何时候都能从 _attachedConnection 是否为 null 直接看出来，排查重连问题时更直观。
+            Logger.Information("连接已断开，清空句柄缓存并解绑旧连接的 AdsNotification");
             lock (_gate)
             {
                 _handleToSubscriptionId.Clear();
                 foreach (var subscription in _subscriptions.Values)
                     subscription.Handle = null;
             }
+
+            if (_attachedConnection != null)
+            {
+                _attachedConnection.AdsNotification -= OnAdsNotification;
+                _attachedConnection = null;
+            }
         }
 
         /// <summary>
         /// AdsConnection 在断线自动重连（Resurrect）时是同一个实例，但手动断开重连会创建新实例——
         /// 用引用比较确保 AdsNotification 事件订阅始终挂在"当前真正在用"的那个 Connection 上。
+        /// HandleDisconnected 已经会在断线时把 _attachedConnection 清成 null，这里理论上只会碰到
+        /// "从 null 到某个 Connection"或"从某个 Connection 到另一个不同的 Connection"这两种情况。
         /// </summary>
         private void AttachToCurrentConnection()
         {
@@ -195,6 +256,25 @@ namespace oovv_ads_control.Services
             Logger.Debug("AdsNotification 事件已挂到{Target}", connection == null ? "（无连接）" : "当前 Connection 上");
         }
 
+        /// <summary>
+        /// 包一层日志 + 兜底 try/catch 再调 ReregisterAllAsync——它本身是 fire-and-forget
+        /// （HandleConnected 不等它），如果内部真出现 RegisterAsync 自己的 try/catch 之外的异常
+        /// （比如 _gate 相关的意外情况），至少要能在日志里看到，而不是变成一个没人观察的 Task 静默消失。
+        /// 排查"重连后订阅没反应"时，先看有没有"开始重新注册"和"重新注册完成"这两条日志——
+        /// 没有就说明 Connected 事件根本没触发 HandleConnected；有开始没完成，就是这里真的抛了异常。
+        /// </summary>
+        private async Task ReregisterAllSafeAsync()
+        {
+            try
+            {
+                await ReregisterAllAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "ReregisterAllAsync 出现未预期的异常，重连后的订阅可能没有全部恢复");
+            }
+        }
+
         private async Task ReregisterAllAsync()
         {
             List<(Guid Id, Subscription Subscription)> snapshot;
@@ -205,8 +285,12 @@ namespace oovv_ads_control.Services
                     snapshot.Add((kv.Key, kv.Value));
             }
 
+            Logger.Information("开始重新注册 {Count} 个订阅", snapshot.Count);
+
             foreach (var (id, subscription) in snapshot)
                 await RegisterAsync(id, subscription);
+
+            Logger.Information("重新注册完成，共 {Count} 个订阅", snapshot.Count);
         }
 
         private void OnAdsNotification(object? sender, AdsNotificationEventArgs e)
@@ -222,8 +306,8 @@ namespace oovv_ads_control.Services
                 }
             }
 
-            Logger.Debug("收到 AdsNotification：handle={Handle}，{Bytes} 字节，{Matched}",
-                e.Handle, e.Data.Length, callback == null ? "找不到对应订阅（handle 没对上）" : "匹配到订阅，回调中");
+            // Logger.Debug("收到 AdsNotification：handle={Handle}，{Bytes} 字节，{Matched}",
+            //     e.Handle, e.Data.Length, callback == null ? "找不到对应订阅（handle 没对上）" : "匹配到订阅，回调中");
 
             callback?.Invoke(e.Data);
         }

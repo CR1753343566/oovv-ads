@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 
 namespace oovv_ads_control.ViewModels.Pages
 {
@@ -20,7 +21,7 @@ namespace oovv_ads_control.ViewModels.Pages
         private string _value = string.Empty;
 
         private TestField(string key, string label, string unit, double x, double y, double w, double h,
-            bool isRequired, bool isText,
+            bool isRequired, bool isText, bool isFileSelect,
             Func<TestConfig, double>? numericGetter, Action<TestConfig, double>? numericSetter,
             Func<TestConfig, string>? textGetter, Action<TestConfig, string>? textSetter)
         {
@@ -33,6 +34,7 @@ namespace oovv_ads_control.ViewModels.Pages
             H = h;
             IsRequired = isRequired;
             IsText = isText;
+            IsFileSelect = isFileSelect;
             _numericGetter = numericGetter;
             _numericSetter = numericSetter;
             _textGetter = textGetter;
@@ -42,12 +44,16 @@ namespace oovv_ads_control.ViewModels.Pages
         /// <summary>数值字段（页面里除"测试文件"外都是这种），点开 NumericInputDialog 编辑。</summary>
         public static TestField Numeric(string key, string label, string unit, double x, double y, double w, double h,
             bool isRequired, Func<TestConfig, double> getter, Action<TestConfig, double> setter)
-            => new(key, label, unit, x, y, w, h, isRequired, isText: false, getter, setter, null, null);
+            => new(key, label, unit, x, y, w, h, isRequired, isText: false, isFileSelect: false, getter, setter, null, null);
 
-        /// <summary>文本字段（目前只有"测试文件" file），点开 TextInputDialog 编辑。</summary>
-        public static TestField Text(string key, string label, string unit, double x, double y, double w, double h,
+        /// <summary>
+        /// 文件选择字段（目前只有"测试文件" file），点开 FileSelectDialog 从雕刻文件目录里选，
+        /// 跟 EngraveViewModel.EditFileName 是同一套弹窗/同一个目录，不是自由输入文本——
+        /// 复用 IsText 的 Value 显示/GetTextValue/ApplyText 机制，只是编辑弹窗由 IsFileSelect 分流。
+        /// </summary>
+        public static TestField FileSelect(string key, string label, string unit, double x, double y, double w, double h,
             bool isRequired, Func<TestConfig, string> getter, Action<TestConfig, string> setter)
-            => new(key, label, unit, x, y, w, h, isRequired, isText: true, null, null, getter, setter);
+            => new(key, label, unit, x, y, w, h, isRequired, isText: true, isFileSelect: true, null, null, getter, setter);
 
         public string Key { get; }
         public string Label { get; }
@@ -64,6 +70,9 @@ namespace oovv_ads_control.ViewModels.Pages
 
         public bool IsText { get; }
 
+        /// <summary>true 时点这个气泡要弹 FileSelectDialog（选文件），而不是 TextInputDialog（打字）。</summary>
+        public bool IsFileSelect { get; }
+
         public string Value
         {
             get => _value;
@@ -72,7 +81,7 @@ namespace oovv_ads_control.ViewModels.Pages
 
         /// <summary>构建 Fields 列表时调用一次，把 TestConfig 里的当前值同步到 Value 上显示。</summary>
         public void RefreshFromConfig(TestConfig cfg)
-            => Value = IsText ? _textGetter!(cfg) : FormatNumber(_numericGetter!(cfg));
+            => Value = IsText ? FormatText(_textGetter!(cfg)) : FormatNumber(_numericGetter!(cfg));
 
         /// <summary>打开 NumericInputDialog 时用来做"实际值"快照。</summary>
         public double GetNumericValue(TestConfig cfg) => _numericGetter!(cfg);
@@ -87,13 +96,19 @@ namespace oovv_ads_control.ViewModels.Pages
             Value = FormatNumber(value);
         }
 
-        /// <summary>文本弹窗确认后回写：既写回 TestConfig，也刷新 Value 显示。</summary>
+        /// <summary>
+        /// 文件/文本弹窗确认后回写：既写回 TestConfig，也刷新 Value 显示。文件选择字段传入的是完整路径
+        /// （落盘/持久化都要用全路径，见 DebugViewModel.EditTestFile），气泡上为了不挤爆固定宽度，
+        /// 只显示 FormatText 截出来的文件名部分。
+        /// </summary>
         public void ApplyText(TestConfig cfg, string value)
         {
             _textSetter!(cfg, value);
-            Value = value;
+            Value = FormatText(value);
         }
 
         private static string FormatNumber(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+        private string FormatText(string value) => IsFileSelect && value.Length > 0 ? Path.GetFileName(value) : value;
     }
 }

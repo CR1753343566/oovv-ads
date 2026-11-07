@@ -3,9 +3,314 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:adsData="clr-namespace:oovv_ads_control.Models.AdsData"
              mc:Ignorable="d">
+    <!--
+        对应 Assets/设置页面_设计稿.html：版本信息（只读芯片）/ 常规-语言 / 激光-激活开关 / 雕刻-文件路径+版辊类型。
+        分组标题统一用"文字 + 右侧一条分隔线"（DockPanel + Border），每个条目左侧固定 150 宽标签、
+        右侧控件区，跟设计稿 .item/.ilabel/.ictl 的结构对应。
+
+        语言/版辊类型两处"分段选择器"（原型 .seg）不是原生控件，用 SegmentButtonStyle（Button + Style.Triggers
+        对 DataContext 这个 bool 做 on/off 判断）实现——DataContext 故意换成"这个按钮是否处于选中态"的 bool，
+        Command 再通过 RelativeSource AncestorType=UserControl 越过这层 DataContext 拿回页面 ViewModel 上的命令，
+        跟 EngraveView.xaml 的 ValueInputButtonStyle 用法是同一个技巧。激光开关同理，用 LaserSwitchButtonStyle
+        （而不是全局 SwitchToggleStyle 那个 ToggleButton）——因为 Laser1Active/Laser2Active 是只读属性
+        （只能由 PLC 推送或 ToggleLaserAsync 乐观更新，不能被 ToggleButton 默认的点击自翻转行为直接改写），
+        所以这里改用 Button + Command，视觉状态完全由 DataContext 的 bool 驱动，不依赖控件自身状态。
+
+        激光/版辊类型两个分组套一层 IsEnabled="{Binding Ready}"（GVL.ADSData.SystemSet.Ready），跟 Roll/Init
+        页"Ready=0 时命令置灰"的约定一致；语言和雕刻文件目录是本机功能，不受 PLC Ready 影响。
+    -->
+    <UserControl.Resources>
+        <Style x:Key="GroupTitleTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="ItemLabelStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="FontSize" Value="15" />
+        </Style>
+
+        <Style x:Key="ItemLabelDescStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+        </Style>
+
+        <Style x:Key="VersionChipBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="Margin" Value="0,0,12,12" />
+        </Style>
+
+        <Style x:Key="ChipLabelStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontSize" Value="10" />
+        </Style>
+
+        <Style x:Key="ChipValueStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource CopperHiBrush}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+
+        <!-- 分段选择器容器：铜色圆角外框，内部按钮平铺 -->
+        <Style x:Key="SegmentedPanelBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="3" />
+        </Style>
+
+        <!--
+            分段选择器单个按钮：DataContext 是"当前是否选中"这个 bool（由外层每个按钮各自绑一个不同的来源），
+            Style.Triggers 对 {Binding} 直接判断，选中时铜色底 + 深色字，未选中时透明底 + 灰字。
+        -->
+        <Style x:Key="SegmentButtonStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="Padding" Value="20,0" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource CopperBrush}" />
+                    <Setter Property="Foreground" Value="#1A0F06" />
+                    <Setter Property="FontWeight" Value="Bold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!--
+            激光激活开关：Button（不是 ToggleButton）+ Command，视觉上做成胶囊轨道 + 圆形滑块，
+            开/关完全由 DataContext（Laser1Active/Laser2Active 这个 bool）通过 Style.Triggers 驱动，
+            原因见本文件顶部注释。
+        -->
+        <Style x:Key="LaserSwitchButtonStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <StackPanel Orientation="Horizontal" Margin="6">
+                            <Border x:Name="Track" Width="52" Height="30" CornerRadius="15"
+                                    Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+                                <Ellipse x:Name="Thumb" Width="22" Height="22" Fill="{StaticResource MutedBrush}"
+                                         HorizontalAlignment="Left" Margin="3,0,0,0" />
+                            </Border>
+                            <TextBlock Text="{TemplateBinding Content}" Foreground="{StaticResource TextBrush}" FontSize="15"
+                                       VerticalAlignment="Center" Margin="10,0,0,0" />
+                            <TextBlock x:Name="StatusText" Text="OFF" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                       FontFamily="Consolas" VerticalAlignment="Center" Margin="8,0,0,0" Width="28" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#173A2B" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource RunBrush}" />
+                                <Setter TargetName="Thumb" Property="Fill" Value="{StaticResource RunBrush}" />
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />
+                                <Setter TargetName="StatusText" Property="Text" Value="ON" />
+                                <Setter TargetName="StatusText" Property="Foreground" Value="{StaticResource RunBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
-        <TextBlock Text="设置页面（骨架占位，待填充）" Foreground="{StaticResource MutedBrush}"
-                   FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="2,4,16,20">
+
+                <!-- ===== 版本信息 ===== -->
+                <StackPanel Margin="0,0,0,26">
+                    <DockPanel Margin="0,0,0,14">
+                        <TextBlock DockPanel.Dock="Left" Text="版本信息" Style="{StaticResource GroupTitleTextStyle}" />
+                        <Border Height="1" Background="{StaticResource LineBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </DockPanel>
+
+                    <Grid MinHeight="52">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="软硬件版本" Style="{StaticResource ItemLabelStyle}" VerticalAlignment="Center" />
+                        <WrapPanel Grid.Column="1">
+                            <Border Style="{StaticResource VersionChipBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="软件" Style="{StaticResource ChipLabelStyle}" />
+                                    <TextBlock Text="{Binding SoftwareVersionText}" Style="{StaticResource ChipValueStyle}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource VersionChipBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="PLC" Style="{StaticResource ChipLabelStyle}" />
+                                    <TextBlock Text="{Binding PlcVersionText}" Style="{StaticResource ChipValueStyle}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource VersionChipBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="固件" Style="{StaticResource ChipLabelStyle}" />
+                                    <TextBlock Text="{Binding FirmwareVersionText}" Style="{StaticResource ChipValueStyle}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource VersionChipBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="HMI" Style="{StaticResource ChipLabelStyle}" />
+                                    <TextBlock Text="{Binding HmiVersionText}" Style="{StaticResource ChipValueStyle}" />
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+                    </Grid>
+                </StackPanel>
+
+                <!-- ===== 常规 ===== -->
+                <StackPanel Margin="0,0,0,26">
+                    <DockPanel Margin="0,0,0,14">
+                        <TextBlock DockPanel.Dock="Left" Text="常规" Style="{StaticResource GroupTitleTextStyle}" />
+                        <Border Height="1" Background="{StaticResource LineBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </DockPanel>
+
+                    <Grid MinHeight="52">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="语言" Style="{StaticResource ItemLabelStyle}" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Style="{StaticResource SegmentedPanelBorderStyle}" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource SegmentButtonStyle}" Content="中文"
+                                        DataContext="{Binding IsEnglish, Converter={StaticResource InverseBooleanConverter}}"
+                                        Command="{Binding DataContext.SetChineseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                <Button Style="{StaticResource SegmentButtonStyle}" Content="English"
+                                        DataContext="{Binding IsEnglish}"
+                                        Command="{Binding DataContext.SetEnglishCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+
+                <!-- ===== 激光 ===== -->
+                <StackPanel Margin="0,0,0,26" IsEnabled="{Binding Ready}">
+                    <DockPanel Margin="0,0,0,14">
+                        <TextBlock DockPanel.Dock="Left" Text="激光" Style="{StaticResource GroupTitleTextStyle}" />
+                        <Border Height="1" Background="{StaticResource LineBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </DockPanel>
+
+                    <Grid MinHeight="52">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="激光激活" Style="{StaticResource ItemLabelStyle}" />
+                            <TextBlock Text="选择参与工作的激光" Style="{StaticResource ItemLabelDescStyle}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource LaserSwitchButtonStyle}" Content="Laser #1"
+                                    DataContext="{Binding Laser1Active}" Command="{Binding DataContext.ToggleLaser1Command, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            <Button Style="{StaticResource LaserSwitchButtonStyle}" Content="Laser #2" Margin="24,0,0,0"
+                                    DataContext="{Binding Laser2Active}" Command="{Binding DataContext.ToggleLaser2Command, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+
+                <!-- ===== 雕刻 ===== -->
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,14">
+                        <TextBlock DockPanel.Dock="Left" Text="雕刻" Style="{StaticResource GroupTitleTextStyle}" />
+                        <Border Height="1" Background="{StaticResource LineBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </DockPanel>
+
+                    <Grid MinHeight="52" Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="文件路径" Style="{StaticResource ItemLabelStyle}" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource LineBrush}"
+                                BorderThickness="1" CornerRadius="9" Padding="14,0,4,0" Height="46" MaxWidth="560" HorizontalAlignment="Left">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding EngraveFilesFolderDisplayText}" FontFamily="Consolas" FontSize="14"
+                                           Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                                <Button Grid.Column="1" Content="📁 浏览" Command="{Binding BrowseEngraveFilesFolderCommand}"
+                                        Height="38" MinWidth="0" MinHeight="0" Padding="14,0" FontSize="13" FontWeight="Bold"
+                                        Background="{StaticResource CopperBrush}" Foreground="#1A0F06" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <Grid MinHeight="52" IsEnabled="{Binding Ready}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="版辊类型" Style="{StaticResource ItemLabelStyle}" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Style="{StaticResource SegmentedPanelBorderStyle}" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource SegmentButtonStyle}"
+                                        DataContext="{Binding IsCylinderModuleRubber}"
+                                        Command="{Binding DataContext.SetCylinderModuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{x:Static adsData:CylinderModuleType.Rubber}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="黑胶" VerticalAlignment="Center" />
+                                        <TextBlock Text="待做" FontSize="10" Foreground="{StaticResource WarnBrush}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource SegmentButtonStyle}"
+                                        DataContext="{Binding IsCylinderModuleCeramic}"
+                                        Command="{Binding DataContext.SetCylinderModuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{x:Static adsData:CylinderModuleType.Ceramic}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="陶瓷" VerticalAlignment="Center" />
+                                        <TextBlock Text="待做" FontSize="10" Foreground="{StaticResource WarnBrush}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource SegmentButtonStyle}" Content="直雕"
+                                        DataContext="{Binding IsCylinderModuleDirect}"
+                                        Command="{Binding DataContext.SetCylinderModuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{x:Static adsData:CylinderModuleType.Direct}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- toast 提示条 -->
+        <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,30"
+                Background="{StaticResource RunBrush}" CornerRadius="10" Padding="20,10"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                d:Visibility="Collapsed">
+            <TextBlock Text="{Binding ToastMessage}" Foreground="#06120C" FontWeight="Bold" FontSize="14" />
+        </Border>
     </Grid>
 </UserControl>

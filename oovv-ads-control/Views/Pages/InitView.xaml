@@ -3,12 +3,28 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:behaviors="clr-namespace:oovv_ads_control.Views.Behaviors"
              mc:Ignorable="d">
     <!--
-        对应 Assets/本机HMI原型_1024x768.html 的 pInit()：X/Y/Z 三轴一行三列，每列自上而下是
-        轴名 / 数值区(固定两行高度，Z 只用一行，另一行占位隐藏保证三列图示横向对齐) / 轴图示 /
-        初始化按钮(红=未初始化,绿=已初始化) / 点动按钮行(原型里本来就没有 onclick，这里同样不接命令)；
-        下方居中"三轴回零位"大按钮 + 解锁状态提示；再叠一层 toast 提示条对应原型的 toast()。
+        对应《初始化页_变量映射需求 V1.0》+ 变量表 V1.1 的更新：X/Y/Z 三轴一行三列，每列自上而下是
+        轴名 / 数值区(固定两行高度，Z 只用一行，另一行占位隐藏保证三列图示横向对齐——按需求文档
+        决策，Y/Z 轴实际还有的第 3/2 个量暂不额外加行，保留现在展示的内容不变) / 轴图示 /
+        初始化按钮(红=未初始化,绿=已初始化，绑 InitStatusAxisX/Y/Z) /
+        手动设置速度(红色可点框，弹数字键盘写 PLC，X 一行/Y 两行(角速度+线速度)/Z 一行——见
+        SetSpeedButtonStyle 和 InitViewModel.EditSpeedCommand，符号见
+        PlcVariables.GPersistentVar.Motion.ManualSpeedAxisX/Y/Z；Y 轴的"线速度"变量表暂时没有对应
+        符号，接的是占位符号 ManualLineSpeedAxisY，读写预期会失败；框内数值文本自带单位，见
+        RollField.DisplayText) /
+        点动按钮行(按下写1/松开写0，见 Views/Behaviors/JogButtonBehavior，IsEnabled 绑 MoveEnable*)。
+        每列内部用 Grid + 末尾 "*" 占位行把点动按钮行钉在面板底部，这样即使三列上方内容行数不同
+        (X 1 行/Y 2 行/Z 1 行速度设置框)，三列的点动按钮行仍然横向对齐。
+        速度设置框和下方"三轴回零位"按钮都调矮(高度分别为 40)，跟固定 56 高的初始化/点动按钮拉开
+        视觉层级——次要的设置/确认动作更紧凑，主要的初始化/点动/运动按钮维持原高度更突出。
+        下方居中"三轴回零位"大按钮(可用性绑 ZeroReady) + 解锁状态提示(绑 ZeroStatusAllAxis)；
+        再叠一层 toast 提示条对应原型的 toast()。
+        门禁策略：没有"整页按 Ready 置灰"这种写法了——Ready 在三轴初始化完成后会被 PLC 置回 0，
+        当整页门禁会把回零位/速度设置在最该用的时候禁掉。现在每个控件各自绑自己该看的那个位，
+        详见下面两个容器上方的注释。
     -->
     <UserControl.Resources>
         <Style x:Key="AxisPanelStyle" TargetType="Border">
@@ -81,6 +97,45 @@
             <Setter Property="HorizontalAlignment" Value="Right" />
             <Setter Property="VerticalAlignment" Value="Bottom" />
         </Style>
+
+        <!-- 点动速度设置框：DataContext 绑到对应的 RollField（Label/DisplayText），点击弹数字键盘写 PLC，
+             红色边框沿用 RollView 手输气泡的配色语义（红=可点手输）。
+             必须自己处理禁用态：这个 Style 换了整个 ControlTemplate，默认按钮那套"禁用变灰"的视觉
+             就没有了——不加下面这个 IsEnabled 触发器的话，Ready=0 整页禁用时这个框看起来跟能点
+             一模一样，点下去却毫无反应，排查起来很费劲。 -->
+        <Style x:Key="SetSpeedButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource FaultBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <Grid Margin="12,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Label}" Style="{StaticResource StatLabelStyle}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding DisplayText}" Style="{StaticResource StatValueStyle}" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource CopperHiBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -89,7 +144,13 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 三轴：X / Y / Z -->
+        <!--
+            三轴：X / Y / Z。这里不再整体绑 Ready 当门禁——Ready（可执行初始化）在三轴初始化完成后
+            就会被 PLC 置回 0，拿它当整页门禁会导致"初始化做完之后整页都点不动"。改成每个控件各自
+            受自己对应的那个 PLC 位控制：初始化按钮看 Ready（InitAxisCommand 的 CanExecute）、
+            点动按钮看 MoveEnable*（各自的 IsEnabled）、回零位按钮看 ZeroReady（HomeCommand 的
+            CanExecute）、速度设置框不设门禁（配置量，跟能不能执行初始化无关）。
+        -->
         <Grid Grid.Row="0" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -99,10 +160,21 @@
 
             <!-- ===== X 轴（小车/轴向）===== -->
             <Border Grid.Column="0" Margin="0,0,7,0" Style="{StaticResource AxisPanelStyle}">
-                <StackPanel>
-                    <TextBlock Text="X 轴（小车/轴向）" Style="{StaticResource AxisHeadTextStyle}" />
+                <!-- Grid + 末尾 * 占位行：把点动按钮行钉在面板底部，跟 Y/Z 两列对齐（各列上方内容行数不同）。 -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <Border Style="{StaticResource AxisStatBorderStyle}">
+                    <TextBlock Grid.Row="0" Text="X 轴（小车/轴向）" Style="{StaticResource AxisHeadTextStyle}" />
+
+                    <Border Grid.Row="1" Style="{StaticResource AxisStatBorderStyle}">
                         <StackPanel VerticalAlignment="Center">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -110,7 +182,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="速度" Style="{StaticResource StatLabelStyle}" />
-                                <TextBlock Grid.Column="1" Text="0.00 m/min" Style="{StaticResource StatValueStyle}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ActualSpeedXAxisText}" Style="{StaticResource StatValueStyle}" />
                             </Grid>
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
@@ -118,13 +190,13 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="位置" Style="{StaticResource StatLabelStyle}" />
-                                <TextBlock Grid.Column="1" Text="100.05 mm" Style="{StaticResource StatValueStyle}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ActualPositionXAxisText}" Style="{StaticResource StatValueStyle}" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- 轴图示：导轨 + 小车 + 左右双向箭头 -->
-                    <Border Style="{StaticResource AxisFigureBorderStyle}">
+                    <Border Grid.Row="2" Style="{StaticResource AxisFigureBorderStyle}">
                         <Viewbox Stretch="Uniform">
                             <Canvas Width="120" Height="70">
                                 <Rectangle Canvas.Left="20" Canvas.Top="46" Width="80" Height="4" RadiusX="2" RadiusY="2" Fill="#4A545E" />
@@ -145,30 +217,51 @@
                         </Viewbox>
                     </Border>
 
-                    <Button Style="{StaticResource InitAxisButtonStyle}"
+                    <Button Grid.Row="3" Style="{StaticResource InitAxisButtonStyle}"
                             Command="{Binding InitAxisCommand}" CommandParameter="X"
-                            Content="{Binding IsXInitialized, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
-                            Background="{Binding IsXInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
-                            BorderBrush="{Binding IsXInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
-                            Foreground="{Binding IsXInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+                            Content="{Binding InitStatusAxisX, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
+                            Background="{Binding InitStatusAxisX, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
+                            BorderBrush="{Binding InitStatusAxisX, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
+                            Foreground="{Binding InitStatusAxisX, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
 
-                    <Grid>
+                    <!-- 小车速度设置：点击弹数字键盘，写 PlcVariables.GPersistentVar.Motion.ManualSpeedAxisX -->
+                    <Button Grid.Row="4" Style="{StaticResource SetSpeedButtonStyle}"
+                            DataContext="{Binding SpeedXAxis}"
+                            Command="{Binding DataContext.EditSpeedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+
+                    <Grid Grid.Row="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="◀ 左移" />
-                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="右移 ▶" />
+                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="◀ 左移"
+                                IsEnabled="{Binding MoveEnableXAxis}"
+                                behaviors:JogButtonBehavior.Command="{Binding JogMoveLeftXCommand}" />
+                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="右移 ▶"
+                                IsEnabled="{Binding MoveEnableXAxis}"
+                                behaviors:JogButtonBehavior.Command="{Binding JogMoveRightXCommand}" />
                     </Grid>
-                </StackPanel>
+                </Grid>
             </Border>
 
             <!-- ===== Y 轴（主轴旋转）===== -->
             <Border Grid.Column="1" Margin="7,0,7,0" Style="{StaticResource AxisPanelStyle}">
-                <StackPanel>
-                    <TextBlock Text="Y 轴（主轴旋转）" Style="{StaticResource AxisHeadTextStyle}" />
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <Border Style="{StaticResource AxisStatBorderStyle}">
+                    <TextBlock Grid.Row="0" Text="Y 轴（主轴旋转）" Style="{StaticResource AxisHeadTextStyle}" />
+
+                    <Border Grid.Row="1" Style="{StaticResource AxisStatBorderStyle}">
                         <StackPanel VerticalAlignment="Center">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -176,7 +269,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="线速度" Style="{StaticResource StatLabelStyle}" />
-                                <TextBlock Grid.Column="1" Text="8.0 m/s" Style="{StaticResource StatValueStyle}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ActualLineSpeedYAxisText}" Style="{StaticResource StatValueStyle}" />
                             </Grid>
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
@@ -184,13 +277,13 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="转速" Style="{StaticResource StatLabelStyle}" />
-                                <TextBlock Grid.Column="1" Text="300.75 r/min" Style="{StaticResource StatValueStyle}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ActualRotateSpeedYAxisText}" Style="{StaticResource StatValueStyle}" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- 轴图示：辊身 + 两端轴头 + 旋转箭头 -->
-                    <Border Style="{StaticResource AxisFigureBorderStyle}">
+                    <Border Grid.Row="2" Style="{StaticResource AxisFigureBorderStyle}">
                         <Viewbox Stretch="Uniform">
                             <Canvas Width="120" Height="70">
                                 <Rectangle Canvas.Left="24" Canvas.Top="34" Width="24" Height="6" Fill="#4A545E" />
@@ -210,31 +303,58 @@
                         </Viewbox>
                     </Border>
 
-                    <Button Style="{StaticResource InitAxisButtonStyle}"
+                    <Button Grid.Row="3" Style="{StaticResource InitAxisButtonStyle}"
                             Command="{Binding InitAxisCommand}" CommandParameter="Y"
-                            Content="{Binding IsYInitialized, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
-                            Background="{Binding IsYInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
-                            BorderBrush="{Binding IsYInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
-                            Foreground="{Binding IsYInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+                            Content="{Binding InitStatusAxisY, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
+                            Background="{Binding InitStatusAxisY, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
+                            BorderBrush="{Binding InitStatusAxisY, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
+                            Foreground="{Binding InitStatusAxisY, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
 
-                    <Grid>
+                    <!-- 角速度设置：点击弹数字键盘，写 PlcVariables.GPersistentVar.Motion.ManualSpeedAxisY -->
+                    <Button Grid.Row="4" Style="{StaticResource SetSpeedButtonStyle}"
+                            DataContext="{Binding RotateSpeedYAxis}"
+                            Command="{Binding DataContext.EditSpeedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+
+                    <!-- 线速度设置：原型本来就有这一行，变量表暂时没有对应符号，接的是占位符号
+                         PlcVariables.GPersistentVar.Motion.ManualLineSpeedAxisY，读写预期会失败 -->
+                    <Button Grid.Row="5" Style="{StaticResource SetSpeedButtonStyle}"
+                            DataContext="{Binding LineSpeedYAxis}"
+                            Command="{Binding DataContext.EditSpeedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+
+                    <Grid Grid.Row="7">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="⟲ 正转" />
-                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="反转 ⟳" />
+                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="⟲ 正转"
+                                IsEnabled="{Binding MoveEnableYAxis}"
+                                behaviors:JogButtonBehavior.Command="{Binding JogMoveClockwiseYCommand}" />
+                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="反转 ⟳"
+                                IsEnabled="{Binding MoveEnableYAxis}"
+                                behaviors:JogButtonBehavior.Command="{Binding JogMoveAnticlockwiseYCommand}" />
                     </Grid>
-                </StackPanel>
+                </Grid>
             </Border>
 
             <!-- ===== Z 轴（焦点/进给）===== -->
             <Border Grid.Column="2" Margin="7,0,0,0" Style="{StaticResource AxisPanelStyle}">
-                <StackPanel>
-                    <TextBlock Text="Z 轴（焦点/进给）" Style="{StaticResource AxisHeadTextStyle}" />
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Text="Z 轴（焦点/进给）" Style="{StaticResource AxisHeadTextStyle}" />
 
                     <!-- 只有一项数值，第二行留空占位，保证三列图示/按钮横向对齐（对应原型 one()） -->
-                    <Border Style="{StaticResource AxisStatBorderStyle}">
+                    <Border Grid.Row="1" Style="{StaticResource AxisStatBorderStyle}">
                         <StackPanel VerticalAlignment="Center">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -242,7 +362,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="位置" Style="{StaticResource StatLabelStyle}" />
-                                <TextBlock Grid.Column="1" Text="207.53 mm" Style="{StaticResource StatValueStyle}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ActualPositionZAxisText}" Style="{StaticResource StatValueStyle}" />
                             </Grid>
                             <Grid Margin="0,6,0,0" Opacity="0">
                                 <Grid.ColumnDefinitions>
@@ -256,7 +376,7 @@
                     </Border>
 
                     <!-- 轴图示：焦点头 + 下移箭头 + 辊面 -->
-                    <Border Style="{StaticResource AxisFigureBorderStyle}">
+                    <Border Grid.Row="2" Style="{StaticResource AxisFigureBorderStyle}">
                         <Viewbox Stretch="Uniform">
                             <Canvas Width="120" Height="70">
                                 <Rectangle Canvas.Left="48" Canvas.Top="10" Width="24" Height="20" RadiusX="3" RadiusY="3" Fill="#8B97A3" />
@@ -276,34 +396,48 @@
                         </Viewbox>
                     </Border>
 
-                    <Button Style="{StaticResource InitAxisButtonStyle}"
+                    <Button Grid.Row="3" Style="{StaticResource InitAxisButtonStyle}"
                             Command="{Binding InitAxisCommand}" CommandParameter="Z"
-                            Content="{Binding IsZInitialized, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
-                            Background="{Binding IsZInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
-                            BorderBrush="{Binding IsZInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
-                            Foreground="{Binding IsZInitialized, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
+                            Content="{Binding InitStatusAxisZ, Converter={StaticResource BoolToStringConverter}, ConverterParameter='✓ 已初始化|初始化'}"
+                            Background="{Binding InitStatusAxisZ, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#12241A|#2A1416'}"
+                            BorderBrush="{Binding InitStatusAxisZ, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}"
+                            Foreground="{Binding InitStatusAxisZ, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />
 
-                    <Grid>
+                    <!-- Z轴速度设置：点击弹数字键盘，写 PlcVariables.GPersistentVar.Motion.ManualSpeedAxisZ（变量表 V1.1 新增） -->
+                    <Button Grid.Row="4" Style="{StaticResource SetSpeedButtonStyle}"
+                            DataContext="{Binding SpeedZAxis}"
+                            Command="{Binding DataContext.EditSpeedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}" />
+
+                    <Grid Grid.Row="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="↑ 后退" />
-                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="前进 ↓" />
+                        <Button Grid.Column="0" Margin="0,0,5,0" Style="{StaticResource JogButtonStyle}" Content="↑ 后退"
+                                IsEnabled="{Binding MoveEnableZAxis}"
+                                behaviors:JogButtonBehavior.Command="{Binding JogMoveBackwardZCommand}" />
+                        <Button Grid.Column="1" Margin="5,0,0,0" Style="{StaticResource JogButtonStyle}" Content="前进 ↓"
+                                IsEnabled="{Binding MoveEnableZAxis}"
+                                behaviors:JogButtonBehavior.Command="{Binding JogMoveForwardZCommand}" />
                     </Grid>
-                </StackPanel>
+                </Grid>
             </Border>
         </Grid>
 
-        <!-- 回零 + 解锁提示（对应原型 .homebar / .hint） -->
+        <!--
+            回零 + 解锁提示（对应原型 .homebar / .hint）。同样去掉了外层的 Ready 门禁：三轴初始化
+            完成后 Ready 会回到 0，而那恰恰是该按"三轴回零位"的时候——留着 Ready 门禁会把这个
+            按钮在最该用的时候禁掉。按钮自身的可用性由 ZeroReady 决定（见 HomeCommand 的 CanExecute）。
+        -->
         <StackPanel Grid.Row="1" HorizontalAlignment="Center">
-            <Button Height="56" MinWidth="260" FontSize="16" FontWeight="Bold" BorderThickness="0"
-                    HorizontalAlignment="Center" Margin="0,0,0,10"
+            <Button Height="40" MinWidth="260" FontSize="15" FontWeight="Bold" BorderThickness="0"
+                    HorizontalAlignment="Center" Margin="0,0,0,8"
                     Background="{StaticResource SetBrush}" Foreground="#06121C"
                     Content="H · 三轴回零位" Command="{Binding HomeCommand}" />
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <TextBlock Text="初始化红→绿方可解锁其它功能；单独初始化 X/Y 需先初始化 Z。"
+                <TextBlock Text="三轴回零完成（ZeroStatusAllAxis）后解锁其它功能页。"
                            Foreground="{StaticResource MutedBrush}" FontSize="12" />
                 <TextBlock Text="{Binding UnlockStatusText}" Margin="8,0,0,0" FontSize="12" FontWeight="Bold"
                            Foreground="{Binding IsUnlocked, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#E5484D'}" />

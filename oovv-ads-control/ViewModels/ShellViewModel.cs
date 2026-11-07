@@ -8,6 +8,7 @@ using Serilog;
 using TwinCAT;
 using TwinCAT.Ads;
 using oovv_ads_control.Ads;
+using oovv_ads_control.Config;
 using oovv_ads_control.Services;
 using oovv_ads_control.ViewModels.Pages;
 
@@ -27,9 +28,10 @@ namespace oovv_ads_control.ViewModels
         private readonly PlcVariableService _variableService;
         private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
-        //private string _netId = AmsNetId.Local.ToString();
-        private string _netId = "192.168.0.114.1.1";
-        private string _port = "851";
+        // 连接参数从 AppConfigService 加载（%LocalAppData%\oovv-ads-control\config\config.json），
+        // 不再硬编码在这里——换测试环境改那个 json 文件就行，不用重新编译。
+        private string _netId;
+        private string _port;
         private string _connectionStateText = ConnectionState.None.ToString();
         private string _adsStateText = AdsState.Invalid.ToString();
         private string _statusMessage = string.Empty;
@@ -42,9 +44,18 @@ namespace oovv_ads_control.ViewModels
         private const double RampHoldProgress = 95;
         private static readonly TimeSpan FinishDuration = TimeSpan.FromMilliseconds(1000);
         private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan ReconnectMaxDelay = TimeSpan.FromSeconds(30);
+
+        private bool _isReconnecting;
+        private bool _manualDisconnectRequested;
+        private CancellationTokenSource? _reconnectDelayCts;
 
         public ShellViewModel()
         {
+            var appConfig = AppConfigService.Load();
+            _netId = appConfig.AmsNetId;
+            _port = appConfig.Port.ToString();
+
             _notificationService = new PlcNotificationService(_connectionManager);
             _variableService = new PlcVariableService(_connectionManager);
 
@@ -73,10 +84,18 @@ namespace oovv_ads_control.ViewModels
                     ConnectionStateText = ConnectionState.None.ToString();
                     AdsStateText = AdsState.Invalid.ToString();
                     RaiseConnectionChanged();
+
+                    // 启动阶段的重试交给 StartupConnectAsync 自己的循环；用户主动点"断开"也不该自动重连；
+                    // 除此之外（心跳失败、会话 Lost 之后彻底 Disconnected 等）都是意外掉线，需要自动重连——
+                    // 之前这里完全没处理，断线之后除非重启程序，永远回不来，订阅也就永远不会被重新注册。
+                    if (!IsStartingUp && !_manualDisconnectRequested && !IsReconnecting)
+                        _ = RunReconnectLoopAsync();
+
+                    _manualDisconnectRequested = false;
                 });
 
-            ConnectCommand = new RelayCommand(async _ => await ConnectAsync(), _ => !IsConnected && !IsBusy);
-            DisconnectCommand = new RelayCommand(_ => Disconnect(), _ => IsConnected);
+            ConnectCommand = new RelayCommand(async _ => await ConnectAsync(), _ => !IsConnected && !IsBusy && !IsReconnecting);
+            DisconnectCommand = new RelayCommand(_ => Disconnect(), _ => IsConnected || IsReconnecting);
 
             // 新增页面：在这里 Pages.Add(new XxxViewModel(_connectionManager))，需要订阅变量变化的话
             // 再传一个 _notificationService，需要按需读写变量的话再传一个 _variableService；
@@ -152,12 +171,20 @@ namespace oovv_ads_control.ViewModels
 
         /// <summary>
         /// 仅代表"启动阶段是否已经走完一次成功连接"，一旦第一次连接成功就永久变 false，
-        /// 之后即使中途断线也不会再回到全屏加载页——那种情况走正常的连接栏手动重连。
+        /// 之后即使中途断线也不会再回到全屏加载页——那种情况走 RunReconnectLoopAsync 的后台自动重连，
+        /// 不打断用户正在看的页面，进度通过底部消息条（Messages）体现。
         /// </summary>
         public bool IsStartingUp
         {
             get => _isStartingUp;
             private set => SetField(ref _isStartingUp, value);
+        }
+
+        /// <summary>启动阶段之后的意外掉线，是否正在后台自动重连中（指数退避，见 RunReconnectLoopAsync）。</summary>
+        public bool IsReconnecting
+        {
+            get => _isReconnecting;
+            private set => SetField(ref _isReconnecting, value);
         }
 
         public ObservableCollection<string> Messages { get; } = new();
@@ -219,8 +246,60 @@ namespace oovv_ads_control.ViewModels
         }
 
         /// <summary>
-        /// 实际发起 ADS 连接。被启动流程和顶部连接栏的手动 ConnectCommand 共用，
-        /// 手动重连时不会跳走当前页面，只更新连接栏/状态栏。
+        /// 启动阶段之后的意外掉线（心跳失败、会话彻底 Lost -> Disconnected 等）自动重连：
+        /// 指数退避，从 RetryDelay(1s) 翻倍到 ReconnectMaxDelay(30s) 封顶，一直重试到连上为止；
+        /// 用户主动断开（DisconnectCommand）会把 _manualDisconnectRequested 置 true 让这里立刻退出。
+        /// 不切页面、不挡住当前操作，进度靠 AddMessage 写进底部消息条，跟原有的断线提示走同一条路。
+        /// </summary>
+        private async Task RunReconnectLoopAsync()
+        {
+            IsReconnecting = true;
+            RaiseConnectionChanged();
+
+            var delay = RetryDelay;
+
+            try
+            {
+                while (!IsConnected && !_manualDisconnectRequested)
+                {
+                    AddMessage($"连接已断开，{delay.TotalSeconds:0}秒后自动重连...");
+
+                    _reconnectDelayCts?.Dispose();
+                    _reconnectDelayCts = new CancellationTokenSource();
+
+                    try
+                    {
+                        await Task.Delay(delay, _reconnectDelayCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break; // Disconnect() 主动取消了等待，不再重试
+                    }
+
+                    if (_manualDisconnectRequested)
+                        break;
+
+                    await ConnectAsync();
+
+                    if (IsConnected)
+                        break;
+
+                    var nextSeconds = Math.Min(delay.TotalSeconds * 2, ReconnectMaxDelay.TotalSeconds);
+                    delay = TimeSpan.FromSeconds(nextSeconds);
+                }
+            }
+            finally
+            {
+                _reconnectDelayCts?.Dispose();
+                _reconnectDelayCts = null;
+                IsReconnecting = false;
+                RaiseConnectionChanged();
+            }
+        }
+
+        /// <summary>
+        /// 实际发起 ADS 连接。被启动流程、自动重连循环和手动 ConnectCommand 共用，
+        /// 重连时不会跳走当前页面，只更新状态栏 + 消息条。
         /// </summary>
         private async System.Threading.Tasks.Task ConnectAsync()
         {
@@ -249,9 +328,21 @@ namespace oovv_ads_control.ViewModels
 
         private void Disconnect()
         {
-            // 状态栏刷新统一交给上面的 Disconnected 事件处理，这里只需要发起断开 + 记一条用户可读的消息
-            _connectionManager.Disconnect();
-            AddMessage("已断开连接");
+            // 标记"用户主动断开"，让 Disconnected 事件里的自动重连判断跳过这次、
+            // 并且如果当前正卡在重连的等待倒计时里，直接取消掉，不用等到这一轮 delay 走完。
+            _manualDisconnectRequested = true;
+            _reconnectDelayCts?.Cancel();
+
+            if (IsConnected)
+            {
+                // 状态栏刷新统一交给上面的 Disconnected 事件处理，这里只需要发起断开 + 记一条用户可读的消息
+                _connectionManager.Disconnect();
+                AddMessage("已断开连接");
+            }
+            else
+            {
+                AddMessage("已取消自动重连");
+            }
         }
 
         private void HandleStateChanged(string message)
@@ -278,6 +369,10 @@ namespace oovv_ads_control.ViewModels
 
         public void Dispose()
         {
+            _manualDisconnectRequested = true;
+            _reconnectDelayCts?.Cancel();
+            _reconnectDelayCts?.Dispose();
+
             foreach (var page in Pages)
             {
                 if (page is IDisposable disposablePage)

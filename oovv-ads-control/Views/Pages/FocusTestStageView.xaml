@@ -6,14 +6,15 @@
              xmlns:pages="clr-namespace:oovv_ads_control.Views.Pages"
              mc:Ignorable="d">
     <!--
-        焦距测试舞台背景图：单激光。对应原型 dbgStep1() 里 offset/delay 之外的单激光分支 + 通用的
-        版辊/测试块/版辊长度周长标注部分。只画背景装饰，参数气泡由 DebugView.xaml 里共享的
-        ItemsControl 叠在上面画，这里不画。坐标系跟父级共享的 900x460 一致，不用自己再包 Viewbox。
+        焦距测试舞台背景图：单激光布局（画法跟 TailingTestStageView 一样，允许重复），额外多一个
+        激光1/2 选择器（对应原型 .tlaser 两个 pill），点哪个就编辑哪个激光的功率/频率/脉宽——
+        具体是哪个激光的字段由 DebugViewModel.TLaser 决定，气泡内容本身由 DebugView.xaml 共享的
+        ItemsControl 画，这里只画选择器。坐标系跟父级共享的 900x460 一致，不用自己再包 Viewbox。
         简化：原型里 X/Y 标注箭头上还有一层"气泡到标注线"的细连接线+箭头符号(marker)，WPF Path
         没有原生 marker 机制，这里只保留主标注线本身，不画那层细连接线，纯装饰细节，不影响功能。
         注意：这个 UserControl 是被 DebugView 里 ContentControl.Content="{Binding CurrentDefinition}"
-        套出来的，DataContext 是 TestKindDefinition 实例，不是 DebugViewModel——RollLengthText 这类
-        数据要 RelativeSource 越过去找外层 DebugView；AncestorType 必须精确写成 pages:DebugView，
+        套出来的，DataContext 是 TestKindDefinition 实例，不是 DebugViewModel——RollLengthText/TLaser
+        这类数据要 RelativeSource 越过去找外层 DebugView；AncestorType 必须精确写成 pages:DebugView，
         不能只写基类 UserControl，因为这个控件自己也是 UserControl，会先在自己身上短路掉。
     -->
     <UserControl.Resources>
@@ -26,8 +27,44 @@
             <GradientStop Color="#8B97A3" Offset="0" />
             <GradientStop Color="#4A545E" Offset="1" />
         </LinearGradientBrush>
+        <!-- 触摸屏可点区域 ≥48px（wpf-ads-hmi 规范），比原型 .tlaser 的桌面端 pill 大一圈 -->
+        <Style x:Key="TLaserPillStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="104" />
+            <Setter Property="MinHeight" Value="52" />
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Background" Value="#DC141A20" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
     </UserControl.Resources>
     <Canvas Width="900" Height="460">
+        <!-- 激光1/2 选择：选中哪个，左侧三个气泡就编辑哪个激光的参数 -->
+        <StackPanel Canvas.Left="26" Canvas.Top="20" Orientation="Horizontal">
+            <Button Style="{StaticResource TLaserPillStyle}"
+                    Command="{Binding DataContext.SetTLaserCommand, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}}" CommandParameter="1"
+                    BorderBrush="{Binding DataContext.IsLaser1Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#2A343E'}"
+                    Foreground="{Binding DataContext.IsLaser1Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Ellipse Width="12" Height="12" StrokeThickness="2" VerticalAlignment="Center" Margin="0,0,6,0"
+                             Stroke="{Binding DataContext.IsLaser1Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#7D8B99'}"
+                             Fill="{Binding DataContext.IsLaser1Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|Transparent'}" />
+                    <TextBlock Text="激光1" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource TLaserPillStyle}"
+                    Command="{Binding DataContext.SetTLaserCommand, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}}" CommandParameter="2"
+                    BorderBrush="{Binding DataContext.IsLaser2Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#2A343E'}"
+                    Foreground="{Binding DataContext.IsLaser2Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E6EDF3|#7D8B99'}">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Ellipse Width="12" Height="12" StrokeThickness="2" VerticalAlignment="Center" Margin="0,0,6,0"
+                             Stroke="{Binding DataContext.IsLaser2Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|#7D8B99'}"
+                             Fill="{Binding DataContext.IsLaser2Selected, RelativeSource={RelativeSource AncestorType={x:Type pages:DebugView}}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#C67B48|Transparent'}" />
+                    <TextBlock Text="激光2" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
         <!-- 激光头(发光图标)：恒为激活态 -->
         <Canvas Canvas.Left="200" Canvas.Top="116">
             <Line X1="14" Y1="0" X2="22" Y2="0" Stroke="#E8A13A" StrokeThickness="2" />
@@ -65,8 +102,16 @@
         <Rectangle Canvas.Left="412" Canvas.Top="264" Width="32" Height="5" Fill="{StaticResource CopperLoBrush}" />
 
         <!-- 起雕 X/Y 标注线（简化：不画箭头符号） -->
-        <Line X1="240" Y1="250" X2="300" Y2="250" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" />
-        <Line X1="340" Y1="240" X2="340" Y2="258" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" />
+        <Line X1="250" Y1="190" X2="250" Y2="170" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="300" Y1="170" X2="300" Y2="210" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="250" Y1="180" X2="300" Y2="180" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="275" Y1="180" X2="302" Y2="146" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+
+        <Line X1="310" Y1="191" X2="330" Y2="191" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="310" Y1="208" X2="330" Y2="208" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="320" Y1="191" X2="320" Y2="208" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+        <Line X1="320" Y1="200" X2="420" Y2="146" Stroke="{StaticResource SetBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" Canvas.Top="50.516" VerticalAlignment="Top" />
+
 
         <!-- 版辊长度/周长标注 -->
         <Line X1="240" Y1="392" X2="660" Y2="392" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.3" />

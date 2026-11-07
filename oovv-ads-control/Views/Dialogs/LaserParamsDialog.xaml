@@ -1,0 +1,57 @@
+<Window x:Class="oovv_ads_control.Views.Dialogs.LaserParamsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        mc:Ignorable="d"
+        Title="{Binding Title}"
+        Width="320" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{StaticResource SurfaceBrush}">
+    <!--
+        雕刻文件表"激光参数"列的 ⚙ 按钮弹出的参数弹窗（对应 EngraveViewModel.EditPriorityLaserParamsCommand）：
+        编辑的是这一行自己的功率/频率/脉宽（Assets/雕刻文件表.md："每层独立、手动、无默认"），
+        跟页面顶部场景图的全局 激光1/激光2 参数是两回事，互不影响。
+    -->
+    <StackPanel Margin="18">
+        <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,14" />
+
+        <Button Style="{StaticResource ValueInputButtonStyle}" HorizontalContentAlignment="Stretch" Command="{Binding EditPowerCommand}" Margin="0,0,0,8">
+            <Grid HorizontalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="功率 Power" HorizontalAlignment="Left" />
+                <TextBlock Grid.Column="1" Text="{Binding Row.PowerW, StringFormat='{}{0:0.#} W'}" HorizontalAlignment="Right" FontWeight="Bold" />
+            </Grid>
+        </Button>
+
+        <Button Style="{StaticResource ValueInputButtonStyle}" HorizontalContentAlignment="Stretch" Command="{Binding EditFreqCommand}" Margin="0,0,0,8">
+            <Grid HorizontalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="频率 Frequency" HorizontalAlignment="Left" />
+                <TextBlock Grid.Column="1" Text="{Binding Row.FreqKHz, StringFormat='{}{0:0.#} kHz'}" HorizontalAlignment="Right" FontWeight="Bold" />
+            </Grid>
+        </Button>
+
+        <Button Style="{StaticResource ValueInputButtonStyle}" HorizontalContentAlignment="Stretch" Command="{Binding EditPulseCommand}" Margin="0,0,0,16">
+            <Grid HorizontalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="脉宽 Duration" HorizontalAlignment="Left" />
+                <TextBlock Grid.Column="1" Text="{Binding Row.PulseNs, StringFormat='{}{0:0.#} ns'}" HorizontalAlignment="Right" FontWeight="Bold" />
+            </Grid>
+        </Button>
+
+        <Button Content="关闭" Command="{Binding CloseCommand}" HorizontalAlignment="Right"
+                Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource LineBrush}" />
+    </StackPanel>
+</Window>

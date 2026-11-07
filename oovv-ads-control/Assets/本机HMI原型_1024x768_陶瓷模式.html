@@ -1,0 +1,1208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>激光雕刻机 HMI 原型 · 1024×768</title>
+<style>
+:root{
+  --bg:#0E1317;--surface:#161D24;--surface2:#1E2831;--line:#2A343E;
+  --text:#E6EDF3;--muted:#7D8B99;
+  --copper:#C67B48;--copper-lo:#8A4F2C;--copper-hi:#E3A672;
+  --set:#56A8E0;--run:#3FB984;--warn:#E8A13A;--fault:#E5484D;--pink:#E86AA6;
+  --sans:ui-sans-serif,"Segoe UI",Inter,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"Cascadia Code","JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05080a;color:var(--text);font-family:var(--sans);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;color:inherit;border:none;background:none;cursor:pointer}
+input,select{font-family:inherit}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ===== 固定 1024×768 画布 ===== */
+#screen{
+  width:1024px;height:768px;background:var(--bg);position:relative;overflow:hidden;
+  box-shadow:0 0 0 6px #000, 0 0 40px rgba(0,0,0,.8);
+  display:grid;grid-template-columns:1fr 120px;grid-template-rows:698px 70px;
+  grid-template-areas:"main nav" "msg nav";
+  font-size:14px;
+}
+/* 缩放到窗口（保持比例，不改内部像素布局） */
+@media (max-width:1040px),(max-height:788px){
+  #screen{transform:scale(var(--scale,1));transform-origin:center}
+}
+
+/* 右导航 120px */
+.nav{grid-area:nav;background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column}
+.navitem{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:var(--muted);border-bottom:1px solid var(--line);position:relative}
+.navitem svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.6}
+.navitem span{font-size:12px}
+.navitem.active{color:var(--text);background:var(--surface2)}
+.navitem.active::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--copper)}
+.navitem.locked{opacity:.3;cursor:not-allowed}
+.navitem .lk{position:absolute;top:8px;right:10px;font-size:11px}
+
+/* 内容区 922×698 */
+.main{grid-area:main;position:relative;padding:14px 16px;overflow:hidden;display:flex;flex-direction:column}
+.pagehead{display:flex;align-items:center;gap:10px;height:34px;flex:none;margin-bottom:10px}
+.pagehead h2{margin:0;font-size:20px}
+.pagehead .tag{font-size:11px;color:var(--muted);font-family:var(--mono);padding:2px 8px;border:1px solid var(--line);border-radius:6px}
+.winctl{margin-left:auto;display:flex;gap:6px;color:var(--muted)}
+.winctl span{width:26px;height:22px;border:1px solid var(--line);border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:12px}
+.pagebody{flex:1;min-height:0;overflow:hidden}
+
+/* 消息条 70px */
+.msg{grid-area:msg;background:var(--surface);border-top:1px solid var(--line);padding:6px 14px;overflow:hidden}
+.msg .row{font-family:var(--mono);font-size:12px;line-height:1.55;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg .row b{color:var(--set)}
+
+/* 通用 */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px}
+.panel h3{margin:0 0 10px;font-size:13px;color:var(--muted);font-weight:600}
+.field{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+.field:last-child{border-bottom:none}
+.field .k{color:var(--muted);font-size:14px}
+.field .v{font-size:16px}
+.btn{background:var(--surface2);border:1px solid var(--line);border-radius:9px;padding:10px 18px;font-size:14px;min-height:44px}
+.btn:hover{border-color:var(--copper-lo)}
+.btn.primary{background:var(--run);color:#06120c;border:none;font-weight:700}
+.btn.danger{background:var(--fault);color:#fff;border:none}
+.btnrow{display:flex;gap:10px;flex-wrap:wrap}
+.pill{padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:var(--surface2);font-size:14px;min-height:44px}
+.pill.on{border-color:var(--copper);background:#241a12;color:var(--text)}
+.hint{color:var(--muted);font-size:12px;margin-top:8px}
+.chk{width:22px;height:22px;border-radius:5px;border:1px solid var(--line);background:var(--surface2);display:inline-flex;align-items:center;justify-content:center;color:var(--run);cursor:pointer;font-size:13px}
+.chk.on{border-color:var(--run)}
+
+/* 初始化三轴 */
+.initgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;height:100%}
+.axiscol{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column}
+.axishead{font-size:15px;text-align:center;margin-bottom:8px;height:22px;flex:none}
+/* 数值区固定高度（按两行）→ Z 只一项也占同高，保证下方横向对齐 */
+.axisstat{height:84px;flex:none;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:12px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.axisstat .sv{display:flex;justify-content:space-between;align-items:baseline}
+.axisstat .sl{font-size:13px;color:var(--muted)}
+.axisstat .svv{font-size:18px;color:var(--set)}
+/* 轴图示：固定高度 */
+.axisfig{height:88px;flex:none;background:radial-gradient(120% 120% at 50% 30%,#182029,#10161c);border:1px solid var(--line);border-radius:8px;margin-bottom:12px;display:flex;align-items:center;justify-content:center}
+.axisfig svg{width:70%;height:78%}
+.initbtn{padding:14px;border-radius:10px;font-weight:700;font-size:16px;margin-bottom:12px;border:2px solid;height:56px;flex:none}
+.initbtn.red{background:#2a1416;border-color:var(--fault);color:var(--fault)}
+.initbtn.green{background:#12241a;border-color:var(--run);color:var(--run)}
+.jogrow{display:flex;gap:10px;height:56px;flex:none}
+.jog{flex:1;border-radius:9px;background:var(--surface2);border:1px solid var(--line);font-size:14px}
+.homebar{display:flex;justify-content:center;margin-top:12px}
+.homebtn{padding:14px 40px;border-radius:12px;background:var(--set);color:#06121c;font-weight:700;font-size:16px;min-height:56px}
+
+/* 版辊图 */
+.rollwrap{display:flex;flex-direction:column;height:100%;gap:10px}
+.rollstage{flex:1;min-height:0;background:radial-gradient(120% 120% at 50% 20%,#182029,#10161c);border:1px solid var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center}
+.rollstage svg{width:100%;height:100%;overflow:visible}
+.rb{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border-radius:8px;background:rgba(20,26,32,.85);border:2px solid var(--line);cursor:pointer;padding:2px 4px}
+.rb .l{font-size:11px;line-height:1.1;color:var(--muted)}
+.rb .v{font-size:14px;line-height:1.15;color:var(--text);font-family:var(--mono);white-space:nowrap}
+.rb.rb-m{border-color:var(--fault)}
+.rb.rb-a{border-color:var(--run);cursor:default}
+.rb.rb-a .v{color:var(--run)}
+.rolllegend{display:flex;gap:24px;justify-content:center;font-size:12px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.dot.man{background:var(--fault)}.dot.au{background:var(--run)}
+
+/* 雕刻页（塞进一屏 + 底部抽屉） */
+.engwrap{display:flex;flex-direction:column;height:100%;gap:8px;position:relative;overflow:hidden}
+.engmode{flex:none;height:34px;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.engmode b{color:var(--copper-hi);font-size:16px}
+.engstage{flex:1;min-height:0;background:radial-gradient(120% 120% at 50% 20%,#182029,#10161c);border:1px solid var(--line);border-radius:10px}
+.engstage svg{width:100%;height:100%;overflow:visible}
+/* 激光三参数气泡 */
+.lpbox{display:flex;flex-direction:column;gap:5px}
+.lp{display:flex;align-items:baseline;justify-content:center;gap:3px;background:rgba(20,26,32,.85);border:1px solid var(--copper-lo);border-radius:6px;padding:4px 2px;cursor:pointer;width:100%}
+.lp .lpv{font-family:var(--mono);font-size:14px;color:var(--text)}
+.lp .lpu{font-size:10px;color:var(--muted)}
+/* 只读标签 */
+.rolab{display:flex;flex-direction:column;align-items:center;background:rgba(20,26,32,.8);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+.rolab .l{font-size:10px;color:var(--muted)}
+.rolab .v{font-size:13px;font-family:var(--mono);color:var(--set)}
+.rolab.dark{flex-direction:row;gap:6px;align-items:baseline;background:rgba(10,8,6,.72);border-color:#1a1008}
+.rolab.dark .l{color:#e8d8c8}
+.rolab.dark .v{color:#fff}
+/* 文件表：初始 mini(约1/3) + 拉手条 */
+.enghandle{flex:none;height:30px;display:flex;align-items:center;justify-content:center;background:var(--surface2);border:1px solid var(--line);border-radius:8px 8px 0 0;font-size:13px;color:var(--copper-hi);cursor:pointer}
+.engtablemini{flex:none;height:150px;border:1px solid var(--line);border-top:none;border-radius:0 0 8px 8px;overflow:hidden}
+.engtablemini .tablewrap{height:100%;overflow:auto}
+.engbottom{flex:none;display:flex;justify-content:flex-end;gap:10px;align-items:center}
+/* 底部抽屉（遮挡层，非 dialog） */
+.engdrawer{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--surface);border-top:2px solid var(--copper-lo);
+  border-radius:12px 12px 0 0;overflow:hidden;transition:height .25s ease;z-index:15;display:flex;flex-direction:column;box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+.engdrawer.open{height:96%}
+.drawerhandle{flex:none;height:30px;display:flex;align-items:center;justify-content:center;color:var(--copper-hi);font-size:13px;cursor:pointer;border-bottom:1px solid var(--line)}
+.drawerhead{flex:none;display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.drawerhead b{font-size:14px}
+.rowops-h{display:flex;gap:8px;margin-left:auto}
+.rowops-h button{padding:8px 14px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);font-size:13px}
+.drawerbody{flex:1;min-height:0;overflow:auto;margin:8px}
+/* 文件表通用 */
+.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:8px}
+table.files{border-collapse:collapse;width:100%;font-size:12px;min-width:820px}
+table.files th,table.files td{border:1px solid var(--line);padding:4px 6px;text-align:center;white-space:nowrap}
+table.files th{background:var(--surface2);color:var(--muted);font-weight:500;position:sticky;top:0}
+table.files td input{width:58px;background:transparent;border:none;color:var(--text);text-align:center;font-family:var(--mono)}
+table.files tr.pause td{background:#241f10;color:var(--warn)}
+table.files tr.sel td{background:#20303e}
+
+/* 设置 */
+.setgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;height:100%}
+
+/* 调试（三段式，测试tab顶部横排） */
+.dbgwrap{display:flex;flex-direction:column;gap:10px;height:100%}
+.testnav{display:flex;flex-direction:row;gap:8px;flex:none}
+.testnav .t{flex:1;padding:8px;border-radius:9px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);font-size:13px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:44px}
+.testnav .t .ti{font-size:18px}
+.testnav .t.on{border-color:var(--copper);color:var(--text);background:#241a12}
+.dbgmain{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.dbghead{flex:none;padding:10px 16px;border-bottom:1px solid var(--line)}
+.dbgtitle{display:flex;align-items:center;gap:8px}
+.dbgtitle .dti{font-size:20px;color:var(--copper-hi)}
+.dbgtitle b{font-size:16px}
+.dbgtitle .dsub{font-size:12px;color:var(--muted);margin-left:6px}
+/* 步骤条（并入标题行右侧） */
+.stepbar{display:flex;align-items:center;gap:6px;margin-left:auto}
+.step{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:20px;background:var(--surface2);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.step .sn{width:20px;height:20px;border-radius:50%;background:var(--line);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.step.cur{border-color:var(--copper);color:var(--text)}.step.cur .sn{background:var(--copper);color:#1a0f06}
+.step.done{color:var(--run)}.step.done .sn{background:var(--run);color:#06120c}
+.sarrow{color:var(--muted)}
+.dbgbody{flex:1;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column}
+/* 步骤1 图形舞台 */
+.teststage{flex:1;min-height:0;background:radial-gradient(120% 120% at 50% 25%,#182029,#10161c);border:1px solid var(--line);border-radius:10px}
+.teststage svg{width:100%;height:100%;overflow:visible}
+.tb{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  background:rgba(20,26,32,.86);border:1.5px solid var(--copper-lo);border-radius:7px;cursor:pointer;padding:2px 4px;position:relative}
+.tb:hover{border-color:var(--copper)}
+.tb .tbl{font-size:10px;color:var(--muted);line-height:1}
+.tb .tbv{font-size:13px;color:var(--text);font-family:var(--mono);line-height:1.1}
+.tb .tbv b{font-weight:700}
+.tb.req::after{content:"";position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--fault)}
+.tlaser{display:flex;gap:6px}
+.tlr{display:flex;align-items:center;gap:4px;flex:1;justify-content:center;background:rgba(20,26,32,.86);border:1px solid var(--line);border-radius:6px;color:var(--muted);font-size:11px;padding:4px 2px;cursor:pointer}
+.tlr .rd{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--muted)}
+.tlr.on{border-color:var(--copper);color:var(--text)}
+.tlr.on .rd{border-color:var(--copper);background:var(--copper)}
+.dbgfoot{margin-top:auto;padding-top:14px;display:flex;align-items:center;gap:12px;justify-content:flex-end}
+.dbgfoot .hint{margin:0 auto 0 0}
+/* 参数卡片 */
+.cards3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.pcard{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.pch{font-size:13px;color:var(--copper-hi);margin-bottom:10px;font-weight:600}
+.pf{display:flex;justify-content:space-between;align-items:center;padding:9px 8px;border-radius:7px;margin-bottom:6px;background:var(--surface);border:1px solid var(--line);cursor:pointer;min-height:44px}
+.pf:hover{border-color:var(--copper-lo)}
+.pf.req{position:relative}
+.pf.req::before{content:"";position:absolute;left:4px;top:50%;transform:translateY(-50%);width:6px;height:6px;border-radius:50%;background:var(--fault)}
+.pf.ro{cursor:default;opacity:.85}
+.pfl{font-size:13px;color:var(--muted);padding-left:8px}
+.pfv{font-size:15px}.pfv b{font-size:16px}.pfv i{font-size:11px;color:var(--muted);font-style:normal}
+/* 步骤2 雕刻 */
+.engstep{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.engbig{font-size:64px;color:var(--copper-hi);opacity:.7}
+.engtxt{font-size:15px;color:var(--text)}
+.engprog{width:60%;height:8px;background:var(--surface2);border-radius:4px;overflow:hidden}
+.engbar{height:100%;background:var(--run);transition:width .6s ease}
+/* 步骤3 选优 */
+.selstep{flex:1;display:flex;flex-direction:column}
+.selhint{font-size:13px;color:var(--muted);margin-bottom:12px}
+.candidates{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}
+.cand{background:var(--surface2);border:2px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center;cursor:pointer}
+.cand:hover{border-color:var(--copper-lo)}
+.cand.sel{border-color:var(--run);background:#12241a}
+.cand .cn{font-size:11px;color:var(--muted)}
+.cand .cbox{width:56px;height:56px;margin:8px auto;background:#f4ede0;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.cand .cph{font-size:22px;color:#c9b8a4}
+.cand.sel .cbox{outline:2px solid var(--run);outline-offset:2px}
+.cand .cv{font-family:var(--mono);font-size:14px;margin-top:4px}
+.selsum{margin:0 auto 0 0;font-size:14px;color:var(--muted)}.selsum b{color:var(--text)}
+
+/* 服务 */
+.svcwrap{display:flex;flex-direction:column;height:100%;gap:10px}
+.svcnav{display:flex;gap:8px;flex:none}
+.svctab{padding:9px 20px;border-radius:9px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center}
+.svctab.on{border-color:var(--copper);color:var(--text);background:#241a12}
+.svcpage{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.montop{flex:none;display:flex;flex-direction:column;gap:10px}
+.mzone{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.mzh{font-size:13px;color:var(--copper-hi);margin-bottom:10px;font-weight:600}
+.pipe{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pico{font-size:22px;color:var(--set)}
+.pnode{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.pnode em{font-style:normal}
+.pline{flex:0 0 28px;height:2px;background:var(--line)}
+.pvalve{color:var(--set);font-size:16px}
+.sdot{width:12px;height:12px;border-radius:50%;display:inline-block}
+.sdot.ok{background:var(--run);box-shadow:0 0 6px var(--run)}
+.sdot.bad{background:var(--fault);box-shadow:0 0 6px var(--fault)}
+.preads{display:flex;gap:16px;flex-wrap:wrap}
+.pr{display:flex;flex-direction:column;font-size:11px;color:var(--muted)}
+.pr b{font-size:16px;color:var(--text)}
+.pr i{font-style:normal}
+.ptemp{margin-left:auto;display:flex;flex-direction:column;font-size:11px;color:var(--muted)}
+.ptemp b{font-size:16px;color:var(--set)}
+.pbad{background:var(--fault);color:#fff;border-radius:5px;padding:3px 8px;font-size:13px;font-weight:700}
+.montemp{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.svcmon{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table.mon{border-collapse:collapse;width:100%;font-size:13px}
+table.mon td,table.mon th{border-bottom:1px solid var(--line);padding:6px 12px;text-align:right}
+table.mon td.k,table.mon th.k{text-align:left;color:var(--muted)}
+table.mon th{position:sticky;top:0;background:var(--surface2)}
+table.mon td.bad{color:var(--fault);font-weight:700}
+.cfgph{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.cfgicon{font-size:52px;opacity:.5}
+.cfgt{font-size:16px;color:var(--text)}
+.cfgd{font-size:13px;max-width:420px;text-align:center;line-height:1.6}
+
+/* 弹窗/键盘 */
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:30}
+.overlay.open{display:flex}
+.dialog{width:360px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dialog .h{padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center}
+.dialog .h .x{margin-left:auto;color:var(--muted)}
+.dialog .b{padding:16px}
+.kp-val{font-family:var(--mono);font-size:28px;text-align:right;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:12px;min-height:54px}
+.kp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kp-grid button{padding:16px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:18px;font-family:var(--mono);min-height:56px}
+.kp-grid button:active{background:var(--copper-lo)}
+.kp-grid .ok{grid-column:span 3;background:var(--run);color:#06120c;font-weight:700}
+.dfield{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
+.dfield input{width:110px;text-align:right;background:var(--surface2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:6px 8px;font-family:var(--mono)}
+.toast{position:absolute;bottom:90px;left:50%;transform:translateX(-50%);background:var(--run);color:#06120c;padding:10px 20px;border-radius:10px;font-weight:700;opacity:0;transition:opacity .25s;z-index:40}
+.toast.show{opacity:1}
+/* ===== 陶瓷模式 ===== */
+.cerwrap{display:flex;flex-direction:column;height:100%;gap:8px;overflow:hidden}
+.cersub{flex:none;display:flex;gap:8px;align-items:center}
+.cersub .t{padding:8px 18px;border-radius:9px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center;gap:6px}
+.cersub .t.on{border-color:var(--copper);color:var(--text);background:#241a12}
+.cersub .t b{color:var(--copper-hi)}
+.cersub .auto{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pink)}
+.cstage{flex:1;min-height:0;background:radial-gradient(120% 120% at 50% 20%,#182029,#10161c);border:1px solid var(--line);border-radius:10px}
+.cstage svg{width:100%;height:100%;overflow:visible}
+.rolab.pk{white-space:nowrap;background:rgba(10,8,6,.78);border-color:var(--pink);flex-direction:row;gap:6px;align-items:baseline;justify-content:center;height:100%}
+.rolab.pk .l{color:#f3c3da}.rolab.pk .v{color:var(--pink);font-weight:700}
+.rolab.pk.ed{cursor:pointer;border-style:dashed}
+.cbar2{flex:none;display:flex;gap:8px;align-items:center}
+.cbar2 .btn{min-height:34px;padding:4px 14px;font-size:13px}
+.cerT{flex:none}.tb.bad{border-color:var(--fault)}.tb.bad .tbv{color:var(--fault)}
+table.files.cer{min-width:0}
+table.files td.cv{cursor:pointer}
+table.files td.pn{text-align:left;max-width:250px;overflow:hidden;text-overflow:ellipsis;color:var(--copper-hi)}
+table.files td.bad{color:var(--fault);font-weight:700}
+table.files td.dim{opacity:.4}
+.cerbot{flex:none;display:flex;gap:10px;align-items:center}
+.cstat{flex:1;height:56px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:13px;display:flex;flex-direction:column;justify-content:center;gap:5px}
+.cbar{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}.cbar div{height:100%;background:var(--run)}
+.cerbot .btn{min-height:56px}
+.cproc{flex:1;min-height:0;display:flex;gap:10px}
+.cpl{width:224px;flex:none;display:flex;flex-direction:column;gap:10px}
+.cpc{flex:1;min-width:0;display:flex;flex-direction:column;background:radial-gradient(120% 120% at 50% 20%,#182029,#10161c);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.cpname{font-size:12px;color:var(--muted);flex:none}.cpname b{color:var(--copper-hi);font-size:13px}
+.cpmode{flex:none;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.cpr{width:96px;flex:none;display:flex;flex-direction:column;gap:10px}
+.cpr .btn{min-height:60px;padding:8px}.cpr .sp{flex:1}
+.pf.dis{opacity:.5}
+.pkitem{padding:12px 14px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--surface2);cursor:pointer;min-height:44px;font-size:13px;font-family:var(--mono)}
+.pkitem.on{border-color:var(--copper);background:#241a12}
+.pr{display:flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:4px 8px;min-height:42px;margin-bottom:6px;white-space:nowrap;cursor:pointer}
+.pr:last-child{margin-bottom:0}.pr svg{flex:none;color:var(--copper-hi)}.pr.dis{opacity:.5;cursor:default}
+.pr .pv{margin-left:auto;text-align:right;font-family:var(--mono);font-size:13px}.pr .pv i{display:block;font-style:normal;color:var(--muted);font-size:11px}
+.patsel{flex:1;min-width:0;min-height:40px;background:var(--surface2);color:var(--text);border:1px solid var(--line);border-radius:8px;font-size:14px;padding:0 6px}
+.ptabs{flex:none;display:flex;gap:6px}
+.ptab{width:72px;height:46px;border-radius:9px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);display:flex;align-items:center;justify-content:center}
+.ptab.on{border-color:var(--copper);color:var(--copper-hi);background:#241a12}
+.chr{display:grid;grid-template-columns:28px 36px repeat(6,1fr);gap:8px;align-items:center;margin-bottom:12px}
+.chr.off .cc{opacity:.45}.chn{font-size:22px;color:var(--copper-hi);text-align:center}
+.chh{display:flex;flex-direction:column;align-items:center;color:var(--muted)}.chh small{font-size:11px}
+.cc{background:var(--surface2);border:1px solid var(--line);border-radius:8px;min-height:50px;padding:4px 10px;font-family:var(--mono);font-size:15px;text-align:right;white-space:nowrap;line-height:50px;cursor:pointer}
+.cc small{color:var(--muted);font-size:11px;margin-left:4px}
+.rwrap{display:flex;gap:6px;align-items:flex-start}.rcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.rg{display:flex;gap:6px;align-items:center;color:var(--copper-hi)}.rbs{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.rb{height:30px;line-height:28px;padding:0 6px;border:1px solid var(--line);background:var(--surface2);border-radius:6px;font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap;cursor:pointer;color:var(--text)}
+.rb.dis{opacity:.45;cursor:default}.rchain{flex:none;width:26px;height:146px;cursor:pointer;color:var(--copper-hi)}
+.pdd{position:relative}.pddb{width:100%;min-height:46px;display:flex;align-items:center;gap:10px;padding:4px 12px;background:var(--surface2);border:1px solid var(--line);border-radius:8px;color:var(--copper-hi)}
+.pddb b,.pdi b{font-size:22px;color:var(--text);font-family:var(--mono)}.pddb .ar{margin-left:auto;color:var(--muted)}
+.pddl{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;background:var(--surface);border:1px solid var(--copper);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.pdi{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 10px;border-radius:6px;color:var(--copper-hi);cursor:pointer}.pdi.on{background:#241a12}
+</style>
+</head>
+<body>
+<div id="screen">
+  <div class="nav" id="nav"></div>
+  <div class="main">
+    <div class="pagehead" id="pagehead"></div>
+    <div class="pagebody" id="pagebody"></div>
+  </div>
+  <div class="msg" id="msg"></div>
+
+  <!-- 数字键盘 -->
+  <div class="overlay" id="keypad"><div class="dialog" style="width:300px">
+    <div class="h"><b id="kpTitle">输入</b><span class="x" onclick="closeKeypad()">✕</span></div>
+    <div class="b">
+      <div class="kp-val num" id="kpVal">0</div>
+      <div class="kp-grid">
+        <button onclick="kp('7')">7</button><button onclick="kp('8')">8</button><button onclick="kp('9')">9</button>
+        <button onclick="kp('4')">4</button><button onclick="kp('5')">5</button><button onclick="kp('6')">6</button>
+        <button onclick="kp('1')">1</button><button onclick="kp('2')">2</button><button onclick="kp('3')">3</button>
+        <button onclick="kp('.')">.</button><button onclick="kp('0')">0</button><button onclick="kp('←')">←</button>
+        <button onclick="kp('C')" style="color:var(--warn)">C</button>
+        <button class="ok" onclick="kpOk()">✓ 确认</button>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="overlay" id="picker"><div class="dialog" style="width:520px">
+    <div class="h"><b id="pkTitle">选择</b><span class="x" onclick="closePicker()">✕</span></div>
+    <div class="b" id="pkList" style="max-height:420px;overflow:auto"></div></div></div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* ==== 缩放适配（内部仍是 1024×768 固定像素）==== */
+function fit(){
+  const s=Math.min(window.innerWidth/1024,window.innerHeight/768,1);
+  document.getElementById('screen').style.setProperty('--scale',s);
+}
+window.addEventListener('resize',fit);
+
+/* ==== 图标 ==== */
+const IC={
+  init:'<path d="M4 12a8 8 0 1 0 8-8"/><path d="M12 4v4"/>',
+  roll:'<rect x="5" y="9" width="14" height="6" rx="2"/><path d="M2 12h3M19 12h3"/>',
+  engrave:'<path d="M4 20l10-10 3 3-10 10H4z"/><path d="M14 6l3 3"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  debug:'<path d="M9 6h6M8 10h8M9 18a3 3 0 0 0 6 0v-8H9z"/>',
+  service:'<path d="M14 6a4 4 0 0 1-5 5l-5 5 2 2 5-5a4 4 0 0 1 5-5z"/>'
+};
+const S=(p)=>`<svg viewBox="0 0 24 24">${p}</svg>`;
+
+/* ==== 状态 ==== */
+const state={
+  page:'init',
+  init:{X:false,Y:false,Z:false,homed:false},
+  roll:{circ:'',len:'',rpm:'',mps:'',dia:'', measCirc:'',runoutL:'',runoutR:'',balL:'',balR:''},
+  eng:{mode:'ceramic',spiral:true,
+    l1:{active:true,W:80,Hz:1300,ns:120}, l2:{active:false,W:0,Hz:0,ns:0},
+    files:[{i:1,file:'061218-CS.tif',x:36.17,y:22.69,focus:11.85,seamless:true,interleave:false,dx:2540,dy:2540,rpm:611.7,two:false,laser:1,pause:false}],
+    selRow:null,running:false,drawer:false},
+  settings:{lang:'zh',l1:true,l2:false,path:'C:\\engrave\\',mode:'ceramic'},
+  cer:(()=>{const procs=[mkP(180,180,'hex60',550,1.8,'2beam',true),mkP(254,254,'hex30',400,2,'2beam',true),mkP(180,180,'grid',500,1.8,'2beamAni',true),mkP(180,180,'line',400,1.8,'2beam',true),mkP(169.32,169.32,'wave',350,1.8,'1beam',true)];
+    return {tab:'engrave',auto:true,man:{len:3000,circ:784.7,mps:'8.0',rpm:'611.7'},sel:0,running:false,prog:0,draft:null,procs,
+      rows:[{proc:procs[0].name,x:140,y:20,focus:10.6,w:500,h:300,full:false,spiral:true}]};})(),
+  test:{kind:'focus',step:1,tlaser:1,cfg:{w:90,hz:1300,ns:120,w1:90,hz1:1300,ns1:120,w2:90,hz2:1300,ns2:120,tw1:90,thz1:1300,tns1:120,tw2:80,thz2:1200,tns2:110,start:11.85,step:50,count:7,x:36.4,y:20.0,gap:7.05,dx:2540,dy:2540,rpm:611.7,mps:8.0,file:'###2540CS.tif'},candidates:[],sel:null,engraved:false}
+};
+const MODES=[['heijiao','黑胶'],['ceramic','陶瓷'],['direct','直雕']];
+const TESTS=[['focus','焦距测试'],['offset','Offset测试'],['delay','延迟测试'],['tailing','拖影测试']];
+const NAV=[['init','初始化',IC.init],['roll','版辊尺寸',IC.roll],['engrave','雕刻',IC.engrave],
+  ['settings','设置',IC.settings],['debug','系统调试',IC.debug],['service','服务模式',IC.service]];
+const MON_TEMP=[['镜片1',24.2],['镜片2',23.8],['镜片3',25.1],['AOM1',21.0],['激光1',26.0],['激光发射头1',28.5],['光束收集器1',22.1],['缩束镜1',23.0],['扩束镜1',23.4],['快门',25.2],['镜片4',24.0],['镜片5',41.2],['镜片6',24.6],['AOM2',20.9],['激光2',25.5],['激光发射头2',27.9]];
+const unlocked=()=>state.init.X&&state.init.Y&&state.init.Z&&state.init.homed;
+
+/* ==== 框架 ==== */
+function render(){
+  renderNav(); renderMsg();
+  const t=NAV.find(n=>n[0]===state.page);
+  document.getElementById('pagehead').innerHTML=`<h2>${t[1]}</h2><span class="tag">${state.page==='engrave'&&state.eng.mode==='ceramic'?'FR-ENG · 陶瓷':PAGE_TAG[state.page]}</span>
+    <div class="winctl"><span title="最小化">—</span><span title="退出">✕</span></div>`;
+  ({init:pInit,roll:pRoll,engrave:pEngrave,settings:pSettings,debug:pDebug,service:pService})[state.page]();
+}
+const PAGE_TAG={init:'门禁 · FR-INIT',roll:'FR-ROLL · 红手输/绿自测',engrave:'FR-ENG · 直雕',settings:'FR-SET',debug:'FR-DBG · 四测试',service:'FR-SVC'};
+function body(html){document.getElementById('pagebody').innerHTML=html;}
+
+function renderNav(){
+  const nav=document.getElementById('nav'),ok=unlocked();
+  nav.innerHTML=NAV.map(([k,l,ic])=>{const locked=(k!=='init')&&!ok;
+      return `<div class="navitem ${k===state.page?'active':''} ${locked?'locked':''}" data-k="${k}">${S(ic)}<span>${l}</span>${locked?'<span class="lk">🔒</span>':''}</div>`;}).join('');
+  nav.querySelectorAll('.navitem').forEach(e=>e.onclick=()=>{const k=e.dataset.k;if(k!=='init'&&!unlocked())return;state.page=k;render();});
+}
+function renderMsg(){
+  const rows=['04:10:54 - <b>I2002</b> MachineControl: Reset.',
+    unlocked()?'04:11:02 - <b>I2010</b> MachineControl: 三轴初始化+回零完成，功能已解锁.':'04:11:00 - <b>W2050</b> MachineControl: 未初始化，功能锁定.',
+    '04:09:26 - <b>W0013</b> ServoControl: Safety on board, safe mode is activated.'];
+  document.getElementById('msg').innerHTML=rows.map(r=>`<div class="row">${r}</div>`).join('');
+}
+
+/* ==== 初始化 ==== */
+const AXIS_SVG={
+  // X=小车在导轨(左右箭头) / Y=旋转辊 / Z=焦点头(上下箭头指向辊面)
+  X:`<svg viewBox="0 0 120 70"><rect x="20" y="46" width="80" height="4" rx="2" fill="#4a545e"/>
+      <rect x="44" y="30" width="32" height="16" rx="3" fill="url(#gx)"/><circle cx="52" cy="48" r="4" fill="#8b97a3"/><circle cx="68" cy="48" r="4" fill="#8b97a3"/>
+      <path d="M30 22 h60" stroke="var(--copper-hi)" stroke-width="2" fill="none" marker-start="url(#al)" marker-end="url(#ar)"/>
+      <defs><linearGradient id="gx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient>
+      <marker id="al" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M8 1 L2 4 L8 7" fill="none" stroke="var(--copper-hi)" stroke-width="1.5"/></marker>
+      <marker id="ar" markerWidth="8" markerHeight="8" refX="2" refY="4" orient="auto"><path d="M0 1 L6 4 L0 7" fill="none" stroke="var(--copper-hi)" stroke-width="1.5"/></marker></defs></svg>`,
+  Y:`<svg viewBox="0 0 120 70"><defs><linearGradient id="gy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient></defs>
+      <rect x="24" y="34" width="24" height="6" fill="#4a545e"/><rect x="72" y="34" width="24" height="6" fill="#4a545e"/>
+      <rect x="42" y="22" width="36" height="30" rx="6" fill="url(#gy)"/>
+      <path d="M60 10 a14 14 0 1 1 -13 8" fill="none" stroke="var(--run)" stroke-width="2"/><path d="M47 12 l0 8 l8 -2" fill="var(--run)"/></svg>`,
+  Z:`<svg viewBox="0 0 120 70"><defs><linearGradient id="gz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient></defs>
+      <rect x="48" y="10" width="24" height="20" rx="3" fill="#8b97a3"/><path d="M60 30 L60 44" stroke="var(--fault)" stroke-width="2"/>
+      <path d="M60 30 v14 M55 39 l5 6 l5 -6" stroke="var(--set)" stroke-width="2" fill="none"/>
+      <rect x="30" y="50" width="60" height="14" rx="4" fill="url(#gz)"/></svg>`
+};
+function pInit(){
+  const ax=(id,name,statHtml,a,b)=>{const on=state.init[id];
+    return `<div class="axiscol">
+      <div class="axishead">${name}</div>
+      <div class="axisstat">${statHtml}</div>
+      <div class="axisfig">${AXIS_SVG[id]}</div>
+      <button class="initbtn ${on?'green':'red'}" onclick="doInit('${id}')">${on?'✓ 已初始化':'初始化'}</button>
+      <div class="jogrow"><button class="jog">${a}</button><button class="jog">${b}</button></div>
+    </div>`;};
+  // 数值区固定两行高度：Z 只一项也占同高，保证下方图示/按钮横向对齐
+  const two=(l1,v1,l2,v2)=>`<div class="sv"><span class="sl">${l1}</span><span class="svv num">${v1}</span></div><div class="sv"><span class="sl">${l2}</span><span class="svv num">${v2}</span></div>`;
+  const one=(l1,v1)=>`<div class="sv"><span class="sl">${l1}</span><span class="svv num">${v1}</span></div><div class="sv" style="visibility:hidden"><span class="sl">·</span><span class="svv">·</span></div>`;
+  body(`<div style="display:flex;flex-direction:column;height:100%">
+    <div class="initgrid" style="flex:1">
+      ${ax('X','X 轴（小车/轴向）',two('速度','0.00 m/min','位置','100.05 mm'),'◀ 左移','右移 ▶')}
+      ${ax('Y','Y 轴（主轴旋转）',two('线速度','8.0 m/s','转速','300.75 r/min'),'⟲ 正转','反转 ⟳')}
+      ${ax('Z','Z 轴（焦点/进给）',one('位置','207.53 mm'),'↑ 后退','前进 ↓')}
+    </div>
+    <div class="homebar"><button class="homebtn" onclick="doHome()">H · 三轴回零位</button></div>
+    <div class="hint" style="text-align:center">初始化红→绿方可解锁其它功能；单独初始化 X/Y 需先初始化 Z。
+      ${unlocked()?'<span style="color:var(--run)">● 已解锁</span>':'<span style="color:var(--fault)">● 未解锁</span>'}</div>
+  </div>`);
+}
+function doInit(id){if((id==='X'||id==='Y')&&!state.init.Z){toast('请先初始化 Z 轴');return;}state.init[id]=true;render();}
+function doHome(){if(!(state.init.X&&state.init.Y&&state.init.Z)){toast('请先完成三轴初始化');return;}state.init.homed=true;toast('回零完成，已解锁');render();}
+
+/* ==== 版辊（固定坐标 SVG）==== */
+const ROLL_FIELDS={
+  circ:  {label:'周长',   unit:'mm',type:'manual',x:390,y:212,w:120,h:40},
+  dia:   {label:'直径',   unit:'mm',type:'manual',x:500,y:140,w:112,h:40},
+  measCirc:{label:'检测周长',unit:'mm',type:'auto',x:390,y:258,w:120,h:38},
+  runoutL:{label:'跳动·左',unit:'µm',type:'auto', x:220,y:172,w:92,h:40},
+  runoutR:{label:'跳动·右',unit:'µm',type:'auto', x:590,y:172,w:92,h:40},
+  balL:  {label:'动平衡·左',unit:'%',type:'auto', x:4,  y:190,w:96,h:44},
+  balR:  {label:'动平衡·右',unit:'%',type:'auto', x:800,y:190,w:96,h:44},
+  len:   {label:'版长',   unit:'mm',type:'manual',x:395,y:74, w:110,h:38},
+  rpm:   {label:'角速度', unit:'r/min',type:'manual',x:78,y:126,w:120,h:40},
+  mps:   {label:'线速度', unit:'m/s',type:'manual',x:78,y:250,w:120,h:40},
+};
+function rbFO(k){const f=ROLL_FIELDS[k],r=state.roll;const v=(r[k]!==''&&r[k]!=null)?r[k]:'—';
+  const manual=f.type==='manual';
+  return `<foreignObject x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}">
+    <button xmlns="http://www.w3.org/1999/xhtml" class="rb ${manual?'rb-m':'rb-a'}" ${manual?`onclick="openKeypad('${k}')"`:''}>
+      <span class="l">${f.label}</span><span class="v">${v}${v!=='—'?' '+f.unit:''}</span></button></foreignObject>`;}
+function pRoll(){
+  const r=state.roll,manualFilled=r.circ&&r.len&&r.rpm;
+  body(`<div class="rollwrap">
+    <div class="rollstage"><svg viewBox="0 0 900 380" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="rcu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient>
+        <linearGradient id="rst" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#4a545e"/></linearGradient>
+      </defs>
+      <!-- 两端轴(缩短) -->
+      <rect x="152" y="182" width="56" height="16" fill="url(#rst)"/><rect x="692" y="182" width="56" height="16" fill="url(#rst)"/>
+      <!-- 卡盘/轴头 -->
+      <rect x="126" y="156" width="34" height="68" rx="4" fill="url(#rst)"/><rect x="740" y="156" width="34" height="68" rx="4" fill="url(#rst)"/>
+      <!-- 辊身(拉长加粗) -->
+      <rect x="200" y="120" width="500" height="140" rx="12" fill="url(#rcu)"/><ellipse cx="200" cy="190" rx="14" ry="70" fill="var(--copper-lo)"/>
+      <!-- 版长标注线 -->
+      <path d="M200 100 H700" stroke="var(--muted)" fill="none"/><path d="M200 96 v8M700 96 v8" stroke="var(--muted)"/>
+      <!-- 直径(辊身内竖向虚线) -->
+      <path d="M556 120 V260" stroke="#00000055" fill="none" stroke-dasharray="3 3"/>
+      <!-- 跳动位置指示(辊身内两端) -->
+      <circle cx="250" cy="190" r="4" fill="#00000066"/><circle cx="650" cy="190" r="4" fill="#00000066"/>
+      <!-- 动平衡指示(轴头外侧) -->
+      <path d="M118 190 h22" stroke="var(--run)" opacity=".6" stroke-width="2"/><path d="M760 190 h22" stroke="var(--run)" opacity=".6" stroke-width="2"/>
+      ${Object.keys(ROLL_FIELDS).map(rbFO).join('')}
+    </svg></div>
+    <div class="rolllegend"><span><i class="dot man"></i>红=手动输入(点气泡弹键盘)</span><span><i class="dot au"></i>绿=机器自动检测(只读)</span></div>
+    <div class="btnrow">
+      <button class="btn ${manualFilled?'primary':''}" onclick="detect('all')">开始检测（全部）</button>
+      <button class="btn" onclick="detect('circ')">周长检测</button>
+      <button class="btn" onclick="detect('runout')">跳动检测</button>
+      <span class="hint" style="margin:auto 0 auto 8px">${manualFilled?'手输就绪，可检测':'⚠ 周长/版长/角速度未填齐'}</span>
+    </div>
+  </div>`);
+}
+function detect(w){if(!(state.roll.circ&&state.roll.len&&state.roll.rpm)){toast('请先填齐手输值');return;}
+  const r=state.roll;
+  if(w==='all'||w==='circ')r.measCirc=(parseFloat(r.circ)+0.03).toFixed(2);
+  if(w==='all'||w==='runout'){r.runoutL='8';r.runoutR='6';}
+  if(w==='all'){r.balL='99.2';r.balR='100.4';}
+  toast('检测完成');render();}
+
+/* ==== 键盘（通用：可编辑版辊字段或激光参数）==== */
+let keypadKey=null,keypadBuf='',keypadTarget=null,keypadOnOk=null;
+function openKeypad(key){ // 版辊字段
+  keypadTarget=state.roll; keypadKey=key; keypadOnOk=null;
+  keypadBuf=String(state.roll[key]??'');
+  const f=ROLL_FIELDS[key]||{label:key,unit:''};
+  showKeypad(`${f.label}（${f.unit||''}）`);
+}
+function openKeypadFor(title,cur,onOk){ // 通用（激光参数等）
+  keypadTarget=null; keypadKey=null; keypadOnOk=onOk;
+  keypadBuf=String(cur??'');
+  showKeypad(title);
+}
+function showKeypad(title){
+  document.getElementById('kpTitle').textContent=title;
+  document.getElementById('kpVal').textContent=keypadBuf||'0';
+  document.getElementById('keypad').classList.add('open');
+}
+function kp(d){if(d==='C')keypadBuf='';else if(d==='←')keypadBuf=keypadBuf.slice(0,-1);
+  else if(d==='.'){if(!keypadBuf.includes('.'))keypadBuf+='.';}else keypadBuf+=d;
+  document.getElementById('kpVal').textContent=keypadBuf||'0';}
+function kpOk(){
+  if(keypadOnOk){ keypadOnOk(keypadBuf); }
+  else if(keypadTarget){ keypadTarget[keypadKey]=keypadBuf; }
+  closeKeypad(); render();
+}
+function closeKeypad(){document.getElementById('keypad').classList.remove('open');}
+
+/* ==== 雕刻（一屏 + 底部抽屉文件表）==== */
+const FCOLS=['序号','文件名','X','Y','焦距','无缝接','蛙跳','分辨X','分辨Y','转速','双光','优先激光'];
+const MODE_LABEL={heijiao:'黑胶',ceramic:'陶瓷',direct:'直雕'};
+function pEngrave(){
+  if(state.eng.mode==='ceramic')return pCeramic();
+  const e=state.eng, r=state.roll;
+  body(`<div class="engwrap">
+    <!-- ① 模式只读文本 -->
+    <div class="engmode">当前版辊模式：<b>${MODE_LABEL[e.mode]}</b>
+      <span class="chk ${e.spiral?'on':''}" style="margin-left:20px" onclick="state.eng.spiral=!state.eng.spiral;render()">${e.spiral?'✓':''}</span>
+      <span style="font-size:12px;color:var(--muted)">螺旋</span></div>
+
+    <!-- ② 光路 + 辊图 -->
+    <div class="engstage">
+      <svg viewBox="0 0 900 380" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="ecu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient>
+          <linearGradient id="est" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#4a545e"/></linearGradient>
+          <radialGradient id="beamGlow"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#E8A13A"/></radialGradient>
+        </defs>
+
+        <!-- 光路 L 形折线：激光1(左) 横进→竖下；激光2(右) 横进→竖下 -->
+        <path d="M150 70 H424 V150" stroke="var(--fault)" stroke-width="3" fill="none"/>
+        <path d="M750 70 H476 V150" stroke="var(--fault)" stroke-width="3" fill="none"/>
+        <!-- 辊正上方两个透镜(水平排列，各对应一束) -->
+        <ellipse cx="424" cy="158" rx="24" ry="8" fill="#3a2a20" stroke="var(--copper-lo)" stroke-width="1.5"/>
+        <ellipse cx="476" cy="158" rx="24" ry="8" fill="#3a2a20" stroke="var(--copper-lo)" stroke-width="1.5"/>
+        <!-- 透镜后到辊面 -->
+        <path d="M424 166 V180" stroke="var(--fault)" stroke-width="3" stroke-dasharray="2 3" fill="none"/>
+        <path d="M476 166 V180" stroke="var(--fault)" stroke-width="3" stroke-dasharray="2 3" fill="none"/>
+
+        <!-- 激光图标(发光激光源) 左右各一 -->
+        ${laserIcon(120,70,'激光1',true)}
+        ${laserIcon(780,70,'激光2',state.eng.l2.active)}
+
+        <!-- 版辊(形状同版辊页) -->
+        <rect x="188" y="188" width="40" height="14" fill="url(#est)"/><rect x="672" y="188" width="40" height="14" fill="url(#est)"/>
+        <rect x="164" y="164" width="30" height="62" rx="4" fill="url(#est)"/><rect x="706" y="164" width="30" height="62" rx="4" fill="url(#est)"/>
+        <rect x="226" y="150" width="448" height="118" rx="12" fill="url(#ecu)"/><ellipse cx="226" cy="209" rx="13" ry="59" fill="var(--copper-lo)"/>
+        ${e.running?`<g stroke="var(--run)" stroke-width="2" fill="none"><circle cx="450" cy="209" r="30" opacity=".5"/><line x1="450" y1="209" x2="${(450+30*Math.cos(Date.now()/60)).toFixed(1)}" y2="${(209+30*Math.sin(Date.now()/60)).toFixed(1)}"/></g>`:''}
+
+        <!-- 激光参数气泡(点弹键盘)：中间格(Hz)与激光图标(cy=70)同水平 -->
+        ${laserParams(1, 40, 26)}
+        ${laserParams(2, 786, 26)}
+
+        <!-- 只读显示：线速度/角速度(辊左侧上下，保留) -->
+        ${roLabel('线速度', (r.mps||'8.0')+' m/s', 40, 196)}
+        ${roLabel('角速度', (r.rpm||'611.7')+' r/min', 40, 236)}
+        <!-- 辊身内标注线：横线=版长、竖线=周长 -->
+        <g stroke="#1a1008" stroke-width="1.5" fill="none">
+          <!-- 版长：横跨辊身的水平双箭头 -->
+          <path d="M240 240 H660"/><path d="M240 236 l6 4 l-6 4 M660 236 l-6 4 l6 -4"/>
+          <!-- 周长：辊身内竖直双箭头 -->
+          <path d="M600 156 V262"/><path d="M596 160 l4 -5 l4 5 M596 258 l4 5 l4 -5"/>
+        </g>
+        ${roLabelDark('版辊长度', (r.len||'3000')+' mm', 388, 228)}
+        ${roLabelDark('周长', (r.circ||'784.7')+' mm', 606, 190)}
+      </svg>
+    </div>
+
+    <!-- ③ 文件表：初始 1/3；拉手条上滑成底部抽屉 -->
+    <div class="enghandle" onclick="toggleDrawer()"><span>︿ 展开文件表（${state.eng.files.length} 行）</span></div>
+    <div class="engtablemini">
+      <div class="tablewrap">${fileTable(false)}</div>
+    </div>
+
+    <!-- 底部操作(常驻) -->
+    <div class="engbottom">
+      <span class="hint" style="margin:auto auto auto 0">双光雕刻：2层一组，每文件对应不同激光</span>
+      <button class="btn" onclick="toast('已取消')">取消</button>
+      <button class="btn ${e.running?'danger':'primary'}" onclick="toggleEng()">${e.running?'■ 停止雕刻':'▶ 开始雕刻'}</button>
+    </div>
+
+    <!-- 底部抽屉(遮挡层，非 dialog) -->
+    <div class="engdrawer ${e.drawer?'open':''}">
+      <div class="drawerhandle" onclick="toggleDrawer()"><span>﹀ 收起</span></div>
+      <div class="drawerhead">
+        <b>雕刻文件（完整）</b>
+        <div class="rowops-h">
+          <button onclick="addRow(false)">＋ 增行</button>
+          <button onclick="addRow(true)">⏸ 暂停行</button>
+          <button onclick="delRow()">－ 删选中</button>
+        </div>
+      </div>
+      <div class="tablewrap drawerbody">${fileTable(true)}</div>
+    </div>
+  </div>`);
+}
+// 发光激光源图标
+function laserIcon(cx,cy,label,active){
+  const col=active?'#E8A13A':'#4a545e', glow=active?'#ffe08a':'#2A343E';
+  let rays='';for(let i=0;i<8;i++){const a=i*Math.PI/4;rays+=`<line x1="${cx+14*Math.cos(a)}" y1="${cy+14*Math.sin(a)}" x2="${cx+22*Math.cos(a)}" y2="${cy+22*Math.sin(a)}" stroke="${col}" stroke-width="2"/>`;}
+  return `<g>${rays}<circle cx="${cx}" cy="${cy}" r="14" fill="${glow}" stroke="${col}" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="5" fill="${col}"/>
+    <text x="${cx}" y="${cy+40}" text-anchor="middle" fill="${active?'var(--copper-hi)':'var(--muted)'}" font-size="13">${label}</text></g>`;
+}
+// 激光三参数气泡（foreignObject 内可点，弹键盘）
+function laserParams(n,x,y){
+  const L=state.eng['l'+n];
+  const cell=(k,unit)=>`<button xmlns="http://www.w3.org/1999/xhtml" class="lp" onclick="editLaser(${n},'${k}','${unit}')"><span class="lpv">${L[k]}</span><span class="lpu">${unit}</span></button>`;
+  return `<foreignObject x="${x}" y="${y}" width="76" height="120">
+    <div xmlns="http://www.w3.org/1999/xhtml" class="lpbox">${cell('W','W')}${cell('Hz','kHz')}${cell('ns','ns')}</div></foreignObject>`;
+}
+function editLaser(n,k,unit){
+  openKeypadFor(`激光${n} · ${k==='W'?'功率':k==='Hz'?'频率':'脉宽'}（${unit}）`, state.eng['l'+n][k], v=>{ state.eng['l'+n][k]=+v||0; });
+}
+// 只读标签（辊左侧，深底）
+function roLabel(label,val,x,y){
+  return `<foreignObject x="${x}" y="${y}" width="120" height="40">
+    <div xmlns="http://www.w3.org/1999/xhtml" class="rolab"><span class="l">${label}</span><span class="v">${val}</span></div></foreignObject>`;
+}
+// 辊身内尺寸值标签（深底衬，压在铜色上）
+function roLabelDark(label,val,x,y){
+  return `<foreignObject x="${x}" y="${y}" width="128" height="34">
+    <div xmlns="http://www.w3.org/1999/xhtml" class="rolab dark"><span class="l">${label}</span><span class="v">${val}</span></div></foreignObject>`;
+}
+function toggleDrawer(){state.eng.drawer=!state.eng.drawer;render();}
+function fileTable(full){
+  const rows=state.eng.files.map((f,i)=>{
+    if(f.pause)return `<tr class="pause ${state.eng.selRow===i?'sel':''}" onclick="state.eng.selRow=${i};render()"><td colspan="12">⏸ 暂停行</td></tr>`;
+    return `<tr class="${state.eng.selRow===i?'sel':''}" onclick="state.eng.selRow=${i};render()">
+      <td>${f.i}</td><td><input value="${f.file}" style="width:100px"></td>
+      <td><input class="num" value="${f.x}"></td><td><input class="num" value="${f.y}"></td><td><input class="num" value="${f.focus}"></td>
+      <td><span class="chk ${f.seamless?'on':''}" onclick="event.stopPropagation();togF(${i},'seamless')">${f.seamless?'✓':''}</span></td>
+      <td><span class="chk ${f.interleave?'on':''}" onclick="event.stopPropagation();togF(${i},'interleave')">${f.interleave?'✓':''}</span></td>
+      <td><input class="num" value="${f.dx}"></td><td><input class="num" value="${f.dy}"></td><td><input class="num" value="${f.rpm}"></td>
+      <td><span class="chk ${f.two?'on':''}" onclick="event.stopPropagation();togF(${i},'two')">${f.two?'✓':''}</span></td>
+      <td><select onclick="event.stopPropagation()"><option ${f.laser===1?'selected':''}>1</option><option ${f.laser===2?'selected':''}>2</option></select></td></tr>`;
+  }).join('');
+  return `<table class="files"><thead><tr>${FCOLS.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+function togF(i,k){state.eng.files[i][k]=!state.eng.files[i][k];render();}
+function addRow(p){const fs=state.eng.files;fs.push({i:fs.length+1,file:p?'':'new.tif',x:0,y:0,focus:11.85,seamless:true,interleave:false,dx:2540,dy:2540,rpm:600,two:false,laser:1,pause:p});render();}
+function delRow(){const i=state.eng.selRow;if(i==null){toast('请先选一行');return;}state.eng.files.splice(i,1);state.eng.files.forEach((f,n)=>f.i=n+1);state.eng.selRow=null;render();}
+function toggleEng(){state.eng.running=!state.eng.running;render();}
+
+/* ==== 陶瓷模式：雕刻页 + 工艺设定子页 ==== */
+const CER_MODES=[['1beam','单光束 1 Beam'],['2beam','双光束 2 Beam'],['2beamAni','双光束·网纹 2 Beam Anilox']];
+const PATS=[['hex60','六角网穴 60°','60'],['hex30','六角网穴 30°','30'],['grid','交叉网格',''],['line','斜线',''],['wave','波纹','']];
+function patIcon(p,s){const ic={hex:'<path d="M5 2h6l3 5-3 5H5L2 7zM14 7h6l3 5-3 5h-6l-3-5z"/>',grid:'<path d="M13 1L25 11L13 21L1 11zM7 6l12 10M19 6L7 16"/>',line:'<path d="M8 1H25L18 21H1z"/><path d="M11 1L4 21M14 1L7 21M17 1L10 21M20 1L13 21M23 1L16 21"/>',wave:'<rect x="1" y="1" width="24" height="20" rx="2"/><path d="M6 4q3 3 0 7t0 7M11 4q3 3 0 7t0 7M16 4q3 3 0 7t0 7M21 4q3 3 0 7t0 7"/>'}[p.startsWith('hex')?'hex':p];
+  return `<svg viewBox="0 0 26 22" width="${s}" height="${Math.round(s*22/26)}" fill="none" stroke="currentColor" stroke-width="1.5" overflow="visible"><g ${p==='hex30'?'transform="rotate(30 13 11)"':''}>${ic}</g></svg>`;}
+function autoName(d){const dpi=d.dx===d.dy?d.dx:d.dx+'x'+d.dy;
+  const pre={hex60:`Hex-${dpi}dpi-60°`,hex30:`Hex-${dpi}dpi-30°`,grid:`Grid-${dpi}dpi`,line:`Line-${d.dx}dpi-${d.la}°`,wave:`Wave-${d.dx}dpi`}[d.pat];
+  return `${pre}-${+d.mag}x-${d.power}W-${d.mps}m/s-${d.mode==='1beam'?1:2}beam`;}
+function mkP(dx,dy,pat,power,mps,mode,link,ex){const d={dx,dy,pat,power,mps,mode,link,mag:1,gap:10.6,la:60,wob:10,cross:true,wamp:170.017,wlen:40.004,wstep:20.002,wwob:10.001,ch:CH0(),...ex};d.name=autoName(d);return d;}
+const cl=o=>JSON.parse(JSON.stringify(o));
+function CH0(){return [[70,0,0,77.4],[70,0,.191,82],[100,.012,.381,80],[100,.012,.572,84.3]].map(a=>({on:true,pw:a[0],pitch:36,oy:a[1],ox:a[2],pulse:1,mhz:a[3]}));}
+function ico(n,s){s=s||26;const P={
+ rx:'<path d="M5 2h6l3 5-3 5H5L2 7z"/><path d="M6 17L19 4M19 4h-5M19 4v5"/>',
+ ry:'<path d="M5 2h6l3 5-3 5H5L2 7z"/><path d="M20 3v14M17 6l3-3 3 3M17 14l3 3 3-3"/>',
+ ang:'<path d="M2 18H22M2 18L18 3M2 18L21 8M2 18L11 3M9 18a7 7 0 0 0-1.5-4"/>',
+ wob:'<path d="M2 15l3-11 3 11 3-11 3 11 3-11 3 11"/>',
+ crs:'<path d="M3 2L21 18M6 2L21 15M3 5L18 18M21 2L3 18M18 2L3 15M21 5L6 18"/>',
+ amp:'<path d="M1 11q3-8 6 0t6 0"/><path d="M19 3v14M16 6l3-3 3 3M16 14l3 3 3-3"/>',
+ len:'<path d="M1 8q3-6 6 0t6 0"/><path d="M2 16h19M5 13l-3 3 3 3M18 13l3 3-3 3"/>',
+ stp:'<path d="M1 14q3-8 6 0t6 0"/><path d="M19 3v8M19 11l-3-4M19 11l3-4M16 16h6"/>',
+ wvr:'<path d="M3 5q4-5 8 0t8 0M3 14q4-5 8 0t8 0"/><path d="M21 9.5H5M8 6.5L5 9.5l3 3"/>',
+ wv:'<path d="M1 5q3-4 6 0t6 0t6 0M1 11q3-4 6 0t6 0t6 0M1 17q3-4 6 0t6 0t6 0"/>',
+ pw:'<rect x="9" y="3" width="6" height="14" rx="1" fill="#8b97a3" stroke="none"/><path d="M1 8l7-3v10L1 12z" fill="#e5484d" stroke="none"/>',
+ pitch:'<path d="M3 3h16M3 17h16M11 4v12M8 7l3-3 3 3M8 13l3 3 3-3"/>',
+ oy:'<path d="M3 4h16M3 8h16M11 18v-8M8 13l3-3 3 3"/>',
+ ox:'<path d="M3 3v14M3 10h14M13 6l4 4-4 4M21 3v14"/>',
+ pulse:'<path d="M2 15h4V5h5v10h5V5h4"/>',
+ mhz:'<path d="M2 15h3V7h4v8h4V7h4v8h3"/>'};
+ return `<svg viewBox="0 0 24 20" width="${s}" height="${Math.round(s*20/24)}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;}
+function cpTabs(){const t=state.cer.ptab||'pat';
+  const b=(k,ic,ti)=>`<button class="ptab ${t===k?'on':''}" title="${ti}" onclick="state.cer.ptab='${k}';render()">${ic}</button>`;
+  return `<div class="ptabs">${b('pat',patIcon(state.cer.draft.pat,34),'图案')}${b('laser','<svg viewBox="0 0 30 22" width="36" height="26" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 5L25 17" stroke="#e5484d" stroke-width="2.4"/><ellipse cx="8" cy="15" rx="6" ry="2.6" transform="rotate(-35 8 15)"/><ellipse cx="23" cy="7" rx="6" ry="2.6" transform="rotate(-35 23 7)"/></svg>','光路激光')}</div>`;}
+function cerProcess(){return cpTabs()+((state.cer.ptab||'pat')==='pat'?cerProcPat():cerProcLaser());}
+function cpBtns(){return `<div class="cpr"><button class="btn" onclick="cpOpen()">📂 打开</button><button class="btn" onclick="cpSave()">💾 保存</button><div class="sp"></div><button class="btn primary" onclick="cpOk()">✓ 确认</button><button class="btn" onclick="cpClose()">✕ 关闭</button></div>`;}
+function cerProcLaser(){const d=state.cer.draft;
+  const H=[['pw','功率'],['pitch','间距'],['oy','Y偏移'],['ox','X偏移'],['pulse','脉冲'],['mhz','频率']];
+  const F={pw:[0,'%'],pitch:[2,'µm'],oy:[3,'mm'],ox:[3,'mm'],pulse:[0,''],mhz:[2,'MHz']};
+  const rows=d.ch.map((c,i)=>`<div class="chr ${c.on?'':'off'}"><b class="chn">${i+1}</b><span class="chk ${c.on?'on':''}" onclick="chTog(${i})">${c.on?'✓':''}</span>${H.map(([k])=>`<div class="cc" onclick="chEdit(${i},'${k}')">${(+c[k]).toFixed(F[k][0])}<small>${F[k][1]}</small></div>`).join('')}</div>`).join('');
+  return `<div class="cproc"><div class="cpc" style="padding:14px;justify-content:center"><div class="chr hd"><span></span><span></span>${H.map(([k,t])=>`<div class="chh">${ico(k,30)}<small>${t}</small></div>`).join('')}</div>${rows}</div>${cpBtns()}</div>`;}
+function chEdit(i,k){const T={pw:['功率','%'],pitch:['光点间距','µm'],oy:['Y 偏移','mm'],ox:['X 偏移','mm'],pulse:['脉冲数',''],mhz:['AOM 频率','MHz']}[k],c=state.cer.draft.ch[i];
+  openKeypadFor(`通道 ${i+1} ${T[0]}${T[1]?'（'+T[1]+'）':''}`,c[k],v=>{let x=+v||0;if(k==='pw')x=Math.min(100,x);if(k==='pulse')x=Math.max(1,Math.round(x));c[k]=x;});}
+function chTog(i){const c=state.cer.draft.ch[i];c.on=!c.on;render();}
+function cpLeft(d){
+  const f=(k,n)=>(+d[k]).toFixed(n),lp=k=>(d[k]/2.54).toFixed(2),pat=d.pat;
+  const pr=(ic,t,v,k,dis)=>`<div class="pr ${dis?'dis':''}" title="${t}" ${dis?'':`onclick="cpEdit('${k}')"`}>${ic}<span class="pv">${v}</span></div>`;
+  const nv=(k,n,u)=>`<b>${f(k,n)}</b> ${u}`;
+  const res=(ic,t,k,dis)=>pr(ic,t,`<b>${f(k,2)}</b> dpi<i>${lp(k)} l/cm</i>`,k,dis);
+  const cur=PATS.find(m=>m[0]===pat);
+  const sel=`<div class="panel"><div class="pdd"><button class="pddb" title="${cur[1]}" onclick="state.cer.dd=!state.cer.dd;render()">${patIcon(pat,36)}<b>${cur[2]}</b><span class="ar">▾</span></button>${state.cer.dd?`<div class="pddl">${PATS.map(m=>`<div class="pdi ${m[0]===pat?'on':''}" title="${m[1]}" onclick="cpPatSel('${m[0]}')">${patIcon(m[0],36)}<b>${m[2]}</b></div>`).join('')}</div>`:''}</div></div>`;
+  let body;
+  const rw=(ic,b)=>`<div class="rg" style="margin-bottom:12px">${ic}<div class="rbs">${b}</div></div>`;
+  const vb=(k,txt,t)=>`<div class="rb" title="${t}" onclick="cpEdit('${k}')">${txt}</div>`;
+  const dp=(ic,k)=>rw(ic,vb(k,f(k,2)+' dpi','分辨率')+`<div class="rb" title="l/cm" onclick="cpEditL('${k}')">${lp(k)} l/cm</div>`);
+  const v1=(ic,k,n,u,t)=>rw(ic,vb(k,f(k,n)+' '+u,t));
+  if(pat==='line')body=dp(ico('rx',42),'dx')+v1(ico('ang',42),'la',1,'°','线条角度')+v1(ico('wob',42),'wob',2,'µm','摆动幅度')
+    +`<div class="rg" style="justify-content:space-between;padding-right:6px;cursor:pointer" title="交叉线" onclick="state.cer.draft.cross=!state.cer.draft.cross;render()">${ico('crs',46)}<span class="chk ${d.cross?'on':''}">${d.cross?'✓':''}</span></div>`;
+  else if(pat==='wave')body=dp(ico('wvr',42),'dx')+v1(ico('amp',42),'wamp',3,'µm','波幅')+v1(ico('len',42),'wlen',3,'µm','波长')+v1(ico('stp',42),'wstep',3,'µm','波形步长')+v1(ico('wob',42),'wwob',3,'µm','摆动幅度');
+  else body=resBlock(d);
+  return sel+`<div class="panel">${body}</div>`;}
+const hx=(cx,cy,r)=>[[cx+r,cy],[cx+r/2,cy+.866*r],[cx-r/2,cy+.866*r],[cx-r,cy],[cx-r/2,cy-.866*r],[cx+r/2,cy-.866*r]].map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' ');
+function resBlock(d){
+  const lp=k=>(d[k]/2.54).toFixed(2),f=k=>(+d[k]).toFixed(2),L=d.link;
+  const bx=(k,l,txt,dis)=>`<div class="rb ${dis?'dis':''}" ${dis?'':`onclick="${l?`cpEditL('${k}')`:`cpEdit('${k}')`}"`}>${txt}</div>`;
+  const sv=(inner)=>`<svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.4" style="flex:none">${inner}</svg>`;
+  const icX=sv(`<polygon points="${hx(11,12,8)}"/><polygon points="${hx(25,20,8)}"/><path d="M14 23L22 9M22 9h-5M22 9v5M14 23h5M14 23v-5" stroke="var(--copper-hi)" stroke-width="1.6"/>`);
+  const icY=sv(`<polygon points="${hx(8,9,7.5)}"/><polygon points="${hx(22,9,7.5)}"/><polygon points="${hx(15,21,7.5)}"/><path d="M31 5V29M28 9l3-4 3 4M28 25l3 4 3-4" stroke="var(--copper-hi)" stroke-width="1.6"/>`);
+  const grp=(k,ic,dis)=>`<div class="rg">${ic}<div class="rbs">${bx(k,0,f(k)+' dpi',dis)}${bx(k,1,lp(k)+' l/cm',dis)}</div></div>`;
+  const ch=L?`<svg viewBox="0 0 26 146" width="26" height="146" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M0 15H14V62M14 84V131H0"/><rect x="8" y="58" width="12" height="18" rx="6"/><rect x="8" y="70" width="12" height="18" rx="6"/></svg>`
+    :`<svg viewBox="0 0 26 146" width="26" height="146" fill="none" stroke="var(--muted)" stroke-width="1.8"><path d="M0 15H14V48M14 98V131H0"/><rect x="8" y="48" width="12" height="16" rx="6"/><rect x="8" y="82" width="12" height="16" rx="6"/></svg>`;
+  return `<div class="rwrap"><div class="rcol">${grp('dx',icX,0)}${grp('dy',icY,L)}</div><div class="rchain" title="X/Y 联动" onclick="cpLink()">${ch}</div></div>`;}
+function cpEditL(k){const d=state.cer.draft;
+  openKeypadFor(`${k==='dx'?'X':'Y'} 分辨率（l/cm）`,(d[k]/2.54).toFixed(2),v=>{d[k]=+((+v||0)*2.54).toFixed(2);if(d.link){d.dy=d[k];d.dx=d[k];}});}
+function cpPatSel(v){state.cer.draft.pat=v;state.cer.dd=false;render();}
+function cpEdit(k){const L={power:['激光功率','W'],mag:['光束放大','x'],gap:['焦距','mm'],mps:['线速度','m/s'],dx:['X 分辨率','dpi'],dy:['Y 分辨率','dpi'],la:['线条角度','°'],wob:['摆动幅度','µm'],wamp:['波幅','µm'],wlen:['波长','µm'],wstep:['波形步长','µm'],wwob:['摆动幅度','µm']}[k],d=state.cer.draft;
+  openKeypadFor(`${L[0]}（${L[1]}）`,d[k],v=>{d[k]=+v||0;const one=d.pat==='line'||d.pat==='wave';if(d.link&&!one&&k==='dx')d.dy=d.dx;if(d.link&&!one&&k==='dy')d.dx=d.dy;});}
+function cerProc(n){return state.cer.procs.find(p=>p.name===n)||state.cer.procs[0];}
+function cerRoll(){const c=state.cer,r=state.roll;return c.auto?{len:+r.len||3000,circ:+r.circ||784.7,mps:r.mps||'8.0',rpm:r.rpm||'611.7'}:c.man;}
+function cerEff(r,R){return r.full?{y:0,h:R.circ}:{y:r.y,h:r.h};}
+function cerErr(r){const R=cerRoll(),e={};if(r.x+r.w>R.len)e.x=e.w=1;if(!r.full&&r.y+r.h>R.circ)e.y=e.h=1;return e;}
+
+/* 下拉选择器（通用） */
+let pk={items:[],cb:null};
+function openPicker(title,items,cur,cb){pk={items,cb};document.getElementById('pkTitle').textContent=title;
+  document.getElementById('pkList').innerHTML=items.map((it,i)=>`<div class="pkitem ${it[0]===cur?'on':''}" onclick="pkPick(${i})">${it[1]}</div>`).join('');
+  document.getElementById('picker').classList.add('open');}
+function pkPick(i){const f=pk.cb,v=pk.items[i][0];closePicker();f(v);render();}
+function closePicker(){document.getElementById('picker').classList.remove('open');}
+
+function cerTabs(){const c=state.cer;
+  return `<div class="cersub"><button class="t ${c.tab==='engrave'?'on':''}" onclick="cerGo('engrave')">版辊类型：<b>陶瓷</b></button>
+    <button class="t ${c.tab==='process'?'on':''}" onclick="cerGo('process')">⬡ 工艺设定</button>
+    ${c.tab==='engrave'?`<span class="auto"><span class="chk ${c.auto?'on':''}" onclick="state.cer.auto=!state.cer.auto;render()">${c.auto?'✓':''}</span>自动调用「版辊尺寸」数据（粉色）</span>`:''}</div>`;}
+function cerGo(t){const c=state.cer;if(c.running){toast('雕刻中，不能切换');return;}
+  if(t==='process'&&!c.draft){const p=cerProc(c.rows[c.sel]&&c.rows[c.sel].proc);c.draft={...cl(p),orig:p.name};}
+  c.tab=t;render();}
+function pCeramic(){const c=state.cer;body(`<div class="cerwrap">${cerTabs()}${c.tab==='engrave'?cerEngrave():cerProcess()}</div>`);}
+
+/* ---- 雕刻页 ---- */
+function pkLab(l,v,x,y,w,k){const c=state.cer,ed=!c.auto&&k;
+  return `<foreignObject x="${x}" y="${y}" width="${w}" height="34"><div xmlns="http://www.w3.org/1999/xhtml" class="rolab pk ${ed?'ed':''}" ${ed?`onclick="cerMan('${k}')"`:''}><span class="l">${l}</span><span class="v">${v}</span></div></foreignObject>`;}
+function cerMan(k){const L={len:'版长(mm)',circ:'周长(mm)',mps:'线速度(m/s)',rpm:'角速度(r/min)'}[k];
+  openKeypadFor(L,state.cer.man[k],v=>{state.cer.man[k]=v;});}
+function cerStage(){
+  const c=state.cer,R=cerRoll(),r=c.rows[0],er=cerErr(r),e=cerEff(r,R),full=r.full;
+  const RX=220,RY=150,RW=490,RH=170,gx=350,gw=150,gy=full?RY:200,gh=full?RH:64,bx=gx+gw/2,wy=full?270:gy+gh+10;
+  const hA=(a,b,y,col)=>`<path d="M${a} ${y}H${b}M${a+5} ${y-3}L${a} ${y}L${a+5} ${y+3}M${b-5} ${y-3}L${b} ${y}L${b-5} ${y+3}" stroke="${col}" stroke-width="1.6" fill="none"/>`;
+  const vA=(x,a,b,col)=>`<path d="M${x} ${a}V${b}M${x-3} ${a+5}L${x} ${a}L${x+3} ${a+5}M${x-3} ${b-5}L${x} ${b}L${x+3} ${b-5}" stroke="${col}" stroke-width="1.6" fill="none"/>`;
+  const B=(k,l,v,x,y,w,bad,dis)=>`<foreignObject x="${x}" y="${y}" width="${w}" height="38"><button xmlns="http://www.w3.org/1999/xhtml" class="tb ${bad?'bad':''}" ${dis?'':`onclick="cerEdit(0,'${k}')"`} style="${dis?'opacity:.55;cursor:default':''}"><span class="tbl">${l}</span><span class="tbv"><b>${v}</b> mm</span></button></foreignObject>`;
+  const pp=cerProc(r.proc).pat,pid=pp.startsWith('hex')?'hexp':pp+'p';const D='#1a1008',dash='stroke-dasharray="2 2" stroke-width="1" fill="none"';
+  return `<div class="cstage"><svg viewBox="0 0 900 400" preserveAspectRatio="xMidYMid meet"><defs>
+    <linearGradient id="ccu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient>
+    <linearGradient id="cst" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#4a545e"/></linearGradient>
+    <pattern id="hexp" width="12" height="10.4" patternUnits="userSpaceOnUse"><path d="M3 0H9L12 5.2L9 10.4H3L0 5.2Z" fill="#f4ede0" fill-opacity=".85" stroke="#1a1008" stroke-width=".8"/></pattern><pattern id="gridp" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#f4ede0" fill-opacity=".85"/><path d="M0 6L6 0L12 6L6 12ZM0 6H12M6 0V12" stroke="#1a1008" stroke-width=".7" fill="none"/></pattern><pattern id="linep" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(60)"><rect width="7" height="7" fill="#f4ede0" fill-opacity=".85"/><path d="M0 3.5H7" stroke="#1a1008" stroke-width="1.6"/></pattern><pattern id="wavep" width="14" height="8" patternUnits="userSpaceOnUse"><rect width="14" height="8" fill="#f4ede0" fill-opacity=".85"/><path d="M0 4Q3.5 0 7 4T14 4" stroke="#1a1008" stroke-width="1.2" fill="none"/></pattern></defs>
+    ${laserIcon(60,34,'激光',true)}
+    <path d="M82 34 H${bx} V111" stroke="var(--fault)" stroke-width="3" fill="none"/>
+    <ellipse cx="${bx}" cy="118" rx="26" ry="9" fill="#3a2a20" stroke="var(--copper-lo)" stroke-width="1.5"/><path d="M${bx} 127 V${RY}" stroke="var(--fault)" stroke-width="3" stroke-dasharray="2 3"/>
+    <rect x="180" y="228" width="40" height="14" fill="url(#cst)"/><rect x="710" y="228" width="40" height="14" fill="url(#cst)"/>
+    <rect x="148" y="192" width="32" height="86" rx="4" fill="url(#cst)"/><rect x="746" y="192" width="32" height="86" rx="4" fill="url(#cst)"/>
+    <rect x="${RX}" y="${RY}" width="${RW}" height="${RH}" rx="10" fill="url(#ccu)"/><ellipse cx="${RX}" cy="${RY+RH/2}" rx="14" ry="85" fill="var(--copper-lo)"/>
+    <rect x="${gx}" y="${gy}" width="${gw}" height="${gh}" fill="url(#${pid})" stroke="${er.x||er.y?'var(--fault)':'var(--set)'}" stroke-width="1.6"/>
+    <!-- X：版辊左边缘 → 雕刻区左边 -->
+    ${hA(RX,gx,138,'var(--set)')}<path d="M${RX} 132V${RY+4}M${gx} 132V${gy}" stroke="var(--set)" ${dash}/>
+    ${B('x','起雕X',r.x,RX-106,119,100,er.x)}
+    <!-- Y：版辊上边缘 → 雕刻区上边 -->
+    ${full?'':`${vA(gx+gw-22,RY,gy,D)}<path d="M${gx+gw-30} ${gy}H${gx+gw-8}" stroke="${D}" ${dash}/>${B('y','起雕Y',e.y,gx+gw+4,RY+3,96,er.y)}`}
+    ${full?B('y','起雕Y',0,gx+gw+4,RY+3,96,0,1):''}
+    <!-- 雕高：雕刻区左侧竖向 -->
+    ${vA(gx-12,gy,gy+gh,D)}<path d="M${gx-20} ${gy}H${gx} M${gx-20} ${gy+gh}H${gx}" stroke="${D}" ${dash}/>
+    ${B('h','雕高',+e.h.toFixed(1),RX+16,gy+gh/2-19,92,er.h,full)}
+    <!-- 雕宽：雕刻区下方横向 -->
+    ${hA(gx,gx+gw,wy,D)}${B('w','雕宽',r.w,gx+gw/2-48,wy+4,96,er.w)}
+    <!-- 版辊长度/周长（粉=版辊尺寸页数据） -->
+    <path d="M${RX} 366H${RX+RW}" stroke="var(--pink)" stroke-width="1.6" fill="none"/><path d="M${RX+5} 362l-6 4l6 4M${RX+RW-5} 362l6 4l-6 4" stroke="var(--pink)" fill="none"/>
+    <path d="M684 ${RY+8}V${RY+RH-8}" stroke="${D}" stroke-width="1.6"/><path d="M680 ${RY+13}l4-5l4 5M680 ${RY+RH-13}l4 5l4-5" stroke="${D}" fill="none"/>
+    ${pkLab('版长',R.len+' mm',401,349,128,'len')}${pkLab('周长',R.circ+' mm',548,236,128,'circ')}
+    ${pkLab('线速度',R.mps+' m/s',4,200,140,'mps')}${pkLab('角速度',R.rpm+' r/min',4,244,140,'rpm')}
+    </svg></div>`;}
+function cerEngrave(){
+  const c=state.cer,R=cerRoll();
+  const rows=c.rows.map((r,i)=>{const p=cerProc(r.proc),e=cerErr(r);
+    const cv=k=>{const dim=r.full&&(k==='y'||k==='h'),v=dim?(k==='y'?0:R.circ):r[k];
+      return `<td class="cv num ${e[k]?'bad':''} ${dim?'dim':''}" onclick="event.stopPropagation();cerEdit(${i},'${k}')">${v}</td>`;};
+    const ck=k=>`<td><span class="chk ${r[k]?'on':''}" onclick="event.stopPropagation();cerTog(${i},'${k}')">${r[k]?'✓':''}</span></td>`;
+    return `<tr class="${c.sel===i?'sel':''}" onclick="state.cer.sel=${i};render()"><td>${i+1}</td>
+      <td class="cv pn" onclick="event.stopPropagation();cerPickProc(${i})">${r.proc} ▾</td><td class="num" style="color:var(--muted)">${p.power} W</td>
+      ${cv('x')}${cv('y')}${cv('focus')}${cv('w')}${cv('h')}${ck('full')}${ck('spiral')}</tr>`;}).join('');
+  const bad=c.rows.filter(r=>Object.keys(cerErr(r)).length).length,n=c.rows.length;
+  const ri=Math.min(Math.floor(c.prog/100*n),n-1)+1;
+  const stat=c.running?`<span style="color:var(--run)">● 雕刻中</span> 第 <b class="num">${ri}</b>/${n} 行 · <b class="num">${c.prog.toFixed(0)}%</b><div class="cbar"><div style="width:${c.prog}%"></div></div>`
+    :c.prog>=100?`<span style="color:var(--run)">✓ 雕刻完成</span> · 共 ${n} 行`
+    :`<span style="color:var(--muted)">● 待机</span> · 共 ${n} 行 · ${bad?`<span style="color:var(--fault)">${bad} 行超出版辊范围</span>`:'参数校验通过'}`;
+  return `${cerStage()}
+    <div class="tablewrap cerT"><table class="files cer"><thead><tr>${['#','工艺名称','激光功率','X','Y','焦距值','雕宽','雕高','整圈雕刻','螺旋雕刻'].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="cerbot"><div class="cstat">${stat}</div><button class="btn" onclick="cerCancel()">取消</button>
+      <button class="btn ${c.running?'danger':'primary'}" onclick="cerStart()">${c.running?'■ 停止雕刻':'▶ 开始雕刻'}</button></div>`;}
+function cerEdit(i,k){const r=state.cer.rows[i];if(r.full&&(k==='y'||k==='h'))return;
+  const L={x:'起雕X',y:'起雕Y',focus:'焦距值',w:'雕宽',h:'雕高'}[k];
+  openKeypadFor(`${L}（mm）`,r[k],v=>{r[k]=+v||0;});}
+function cerPickProc(i){openPicker('选择工艺',state.cer.procs.map(p=>[p.name,p.name]),state.cer.rows[i].proc,v=>{state.cer.rows[i].proc=v;});}
+function cerTog(i,k){state.cer.rows[i][k]=!state.cer.rows[i][k];render();}
+function cerAdd(){const c=state.cer,l=c.rows[c.rows.length-1];c.rows.push({proc:l?l.proc:c.procs[0].name,x:0,y:0,focus:10.6,w:100,h:100,full:false,spiral:true});c.sel=c.rows.length-1;render();}
+function cerDel(){const c=state.cer;if(!c.rows.length)return;c.rows.splice(c.sel,1);c.sel=Math.max(0,Math.min(c.sel,c.rows.length-1));render();}
+function cerStart(){const c=state.cer;
+  if(c.running){c.running=false;render();return;}
+  if(!c.rows.length){toast('请先增加雕刻行');return;}
+  if(c.rows.some(r=>Object.keys(cerErr(r)).length)){toast('有行超出版辊范围');return;}
+  c.prog=0;c.running=true;render();}
+function cerCancel(){const c=state.cer;c.running=false;c.prog=0;toast('已取消');render();}
+setInterval(()=>{const c=state.cer;if(c.running&&state.page==='engrave'&&state.eng.mode==='ceramic'){c.prog+=1.5;if(c.prog>=100){c.prog=100;c.running=false;toast('雕刻完成');}render();}},250);
+
+/* ---- 工艺设定子页 ---- */
+function cerProcPat(){
+  const d=state.cer.draft,two=d.mode!=='1beam',lp=k=>(d[k]/2.54).toFixed(2);
+  const bub=(k,l,u,x,y,w)=>`<foreignObject x="${x}" y="${y}" width="${w}" height="42"><button xmlns="http://www.w3.org/1999/xhtml" class="tb req" onclick="cpEdit('${k}')"><span class="tbl">${l}</span><span class="tbv"><b>${k==='gap'?(+d[k]).toFixed(3):d[k]}</b> ${u}</span></button></foreignObject>`;
+  const b=two?[300,470]:[385];
+  const res=(k,l,ic)=>`<div class="pf" onclick="cpEdit('${k}')"><span class="pfl">${ic} ${l}</span><span class="pfv"><b>${d[k]}</b> dpi<br><i>${lp(k)} l/cm</i></span></div>`;
+  return `<div class="cproc">
+    <div class="cpl">${cpLeft(d)}</div>
+    <div class="cpc">
+      <div class="cpname">文件名：<b class="num">${autoName(d)}</b></div>
+      <svg viewBox="0 0 580 410" preserveAspectRatio="xMidYMid meet" style="flex:1;min-height:0;width:100%;overflow:visible">
+        <defs><linearGradient id="pcu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient>
+          <linearGradient id="pst" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#4a545e"/></linearGradient></defs>
+        ${laserIcon(46,48,'激光',true)}${bub('power','激光功率','W',8,96,78)}
+        <path d="M70 48 H${b[b.length-1]} V250" stroke="var(--fault)" stroke-width="3" fill="none"/>${two?`<path d="M${b[0]} 48 V250" stroke="var(--fault)" stroke-width="3" fill="none"/><rect x="${b[0]-7}" y="38" width="14" height="20" rx="2" fill="url(#pst)"/>`:''}
+        <rect x="140" y="36" width="12" height="24" rx="2" fill="url(#pst)"/><rect x="190" y="36" width="12" height="24" rx="2" fill="url(#pst)"/>${bub('mag','光束放大','x',120,66,92)}
+        ${b.map(x=>`<ellipse cx="${x}" cy="258" rx="26" ry="8" fill="#3a2a20" stroke="var(--copper-lo)" stroke-width="1.5"/><path d="M${x} 266 V330" stroke="var(--fault)" stroke-width="3" stroke-dasharray="2 3"/>`).join('')}
+        <path d="M150 258 H${b[0]-26} M150 330 H190 M170 258 V330" stroke="var(--muted)" stroke-width="1.3" fill="none"/>${bub('gap','焦距','mm',8,276,128)}
+        <rect x="80" y="355" width="30" height="20" fill="url(#pst)"/><rect x="470" y="355" width="30" height="20" fill="url(#pst)"/>
+        <rect x="58" y="340" width="24" height="50" rx="4" fill="url(#pst)"/><rect x="498" y="340" width="24" height="50" rx="4" fill="url(#pst)"/>
+        <rect x="110" y="330" width="360" height="70" rx="10" fill="url(#pcu)"/>${bub('mps','线速度','m/s',205,344,170)}
+      </svg>
+      <div class="cpmode">工艺模式 <button class="btn" onclick="cpMode()">${CER_MODES.find(m=>m[0]===d.mode)[1]} ▾</button><span class="hint">${two?'一束激光分成两束，并排雕刻':'单束雕刻'}</span></div>
+    </div>
+    ${cpBtns()}</div>`;}
+function cpAngle(a){state.cer.draft.angle=a;render();}
+function cpLink(){const d=state.cer.draft;d.link=!d.link;if(d.link)d.dy=d.dx;render();}
+function cpMode(){const d=state.cer.draft;openPicker('工艺模式',CER_MODES,d.mode,v=>{d.mode=v;});}
+function cpOpen(){openPicker('打开工艺',state.cer.procs.map(p=>[p.name,p.name]),state.cer.draft.orig,v=>{const p=cerProc(v);state.cer.draft={...cl(p),orig:p.name};});}
+function cpCommit(){const c=state.cer,d=c.draft,nn=autoName(d),i=c.procs.findIndex(p=>p.name===d.orig),{orig,...p}=cl(d);p.name=nn;
+  if(i>=0)c.procs[i]=p;else c.procs.push(p);
+  c.rows.forEach(r=>{if(r.proc===orig)r.proc=nn;});d.orig=nn;return nn;}
+function cpSave(){const n=cpCommit();toast('已保存：'+n);render();}
+function cpOk(){const c=state.cer,n=cpCommit();if(c.rows[c.sel])c.rows[c.sel].proc=n;c.draft=null;c.tab='engrave';toast('工艺已应用到第 '+(c.sel+1)+' 行');render();}
+function cpClose(){const c=state.cer;c.draft=null;c.tab='engrave';render();}
+
+/* ==== 设置 ==== */
+function pSettings(){const s=state.settings;
+  body(`<div class="setgrid">
+    <div class="panel"><h3>基本</h3>
+      <div class="field"><span class="k">语言</span><span><button class="pill ${s.lang==='zh'?'on':''}" onclick="sLang('zh')">中文</button> <button class="pill ${s.lang==='en'?'on':''}" onclick="sLang('en')">EN</button></span></div>
+      <div class="field"><span class="k">激光1 激活</span><span class="chk ${s.l1?'on':''}" onclick="sTog('l1')">${s.l1?'✓':''}</span></div>
+      <div class="field"><span class="k">激光2 激活</span><span class="chk ${s.l2?'on':''}" onclick="sTog('l2')">${s.l2?'✓':''}</span></div>
+      <div class="field"><span class="k">文件路径</span><span class="v num" style="font-size:13px">${s.path}</span></div>
+    </div>
+    <div class="panel"><h3>雕刻模式</h3>${MODES.map(([k,l])=>`<div class="field"><span class="k">${l}</span><span class="chk ${s.mode===k?'on':''}" onclick="state.settings.mode='${k}';state.eng.mode='${k}';render()">${s.mode===k?'✓':''}</span></div>`).join('')}
+      <div class="hint">选陶瓷：雕刻页含「工艺设定」子页</div></div>
+    <div class="panel"><h3>状态显示</h3>
+      <div class="field"><span class="k">温度</span><span class="v num">正常</span></div>
+      <div class="field"><span class="k">水流量</span><span class="v num">3× L/min</span></div>
+      <div class="field"><span class="k">氧气压力</span><span class="v num">— Bar</span></div>
+      <div class="field"><span class="k">压缩空气</span><span class="v num">— Bar</span></div>
+      <div class="field"><span class="k">I/O 硬件信号</span><span class="v" style="font-size:12px;color:var(--muted)">列表(占位)</span></div>
+    </div>
+  </div>`);}
+function sLang(l){state.settings.lang=l;render();}
+function sTog(k){state.settings[k]=!state.settings[k];render();}
+
+/* ==== 系统调试（三段式：设置→雕刻→选优）==== */
+const TESTMETA={
+  focus:  {title:'焦距测试', unit:'mm', start:'焦距值',     desc:'雕多个焦距递增的测试块，选最清晰的一个，反算最佳焦距'},
+  offset: {title:'Offset 校正',unit:'', start:'Offset 初始值',desc:'校正双激光头偏移，选套准最好的一个'},
+  delay:  {title:'延迟测试', unit:'µm',start:'测试初始值',   desc:'点状十字线套印，选对齐最佳的延迟值'},
+  tailing:{title:'拖影测试', unit:'', start:'测试初始值',    desc:'选拖影最小的参数'}
+};
+const TEST_ICON={focus:'◎',offset:'⊹',delay:'✛',tailing:'≈'};
+function pDebug(){
+  const t=state.test,m=TESTMETA[t.kind];
+  const nav=TESTS.map(([k,l])=>`<div class="t ${t.kind===k?'on':''}" onclick="setTest('${k}')"><span class="ti">${TEST_ICON[k]}</span>${l}</div>`).join('');
+  const steps=['设置参数','雕刻测试','选优确认'].map((s,i)=>{
+    const n=i+1, st=t.step>n?'done':t.step===n?'cur':'todo';
+    return `<div class="step ${st}"><span class="sn">${st==='done'?'✓':n}</span><span>${s}</span></div>${n<3?'<span class="sarrow">→</span>':''}`;
+  }).join('');
+  let stepBody = t.step===1?dbgStep1():t.step===2?dbgStep2():dbgStep3();
+  body(`<div class="dbgwrap">
+    <div class="testnav">${nav}</div>
+    <div class="dbgmain">
+      <div class="dbghead">
+        <div class="dbgtitle"><span class="dti">${TEST_ICON[t.kind]}</span><b>${m.title}</b><span class="dsub">${m.desc}</span>
+          <div class="stepbar">${steps}</div>
+        </div>
+      </div>
+      <div class="dbgbody">${stepBody}</div>
+    </div>
+  </div>`);
+}
+function setTest(k){state.test.kind=k;state.test.step=1;state.test.sel=null;state.test.engraved=false;render();}
+
+/* 步骤1：参数（图形化舞台，参数贴在对应位置，点弹键盘） */
+// 每个测试要显示的参数位（key/标签/单位/x/y/w/必填）——贴在舞台 viewBox 900x460 坐标上
+const TEST_FIELDS={
+  focus:[
+    {k:'w', label:'功率',unit:'W',  x:40, y:70, w:78,h:34},
+    {k:'hz',label:'频率',unit:'kHz',x:40, y:108,w:78,h:34},
+    {k:'ns',label:'脉宽',unit:'ns', x:40, y:146,w:78,h:34},
+    {k:'gap',label:'焦距值',unit:'mm',x:590,y:186,w:96,h:38,req:1},
+    {k:'step',label:'焦距步进',unit:'µm',x:772,y:60, w:100,h:40,req:1},
+    {k:'count',label:'测试数量',unit:'',x:772,y:112,w:100,h:40,req:1},
+    {k:'x',label:'起雕X',unit:'mm',x:250,y:150,w:96,h:38},
+    {k:'y',label:'起雕Y',unit:'mm',x:360,y:150,w:96,h:38},
+    {k:'mps',label:'线速度',unit:'m/s',x:34,y:248,w:104,h:38},
+    {k:'rpm',label:'角速度',unit:'r/min',x:34,y:334,w:104,h:38},
+    {k:'file',label:'测试文件',unit:'',x:34,y:410,w:280,h:38,req:1},
+    {k:'dx',label:'分辨率X',unit:'dpi',x:660,y:400,w:100,h:40},
+    {k:'dy',label:'分辨率Y',unit:'dpi',x:772,y:400,w:100,h:40},
+  ],
+  offset:[
+    {k:'w1', label:'功率',unit:'W',  x:26, y:44, w:76,h:34},
+    {k:'hz1',label:'频率',unit:'kHz',x:26, y:82, w:76,h:34},
+    {k:'ns1',label:'脉宽',unit:'ns', x:26, y:120,w:76,h:34},
+    {k:'w2', label:'功率',unit:'W',  x:798,y:44, w:76,h:34},
+    {k:'hz2',label:'频率',unit:'kHz',x:798,y:82, w:76,h:34},
+    {k:'ns2',label:'脉宽',unit:'ns', x:798,y:120,w:76,h:34},
+    {k:'step',label:'Offset步进',unit:'',x:762,y:214,w:104,h:40,req:1},
+    {k:'count',label:'测试数量',unit:'',x:762,y:264,w:104,h:40,req:1},
+    {k:'x',label:'起雕X',unit:'mm',x:250,y:150,w:96,h:38},
+    {k:'y',label:'起雕Y',unit:'mm',x:360,y:150,w:96,h:38},
+    {k:'mps',label:'线速度',unit:'m/s',x:34,y:248,w:104,h:38},
+    {k:'rpm',label:'角速度',unit:'r/min',x:34,y:334,w:104,h:38},
+    {k:'file',label:'测试文件',unit:'',x:34,y:410,w:280,h:38,req:1},
+    {k:'dx',label:'分辨率X',unit:'dpi',x:660,y:400,w:100,h:40},
+    {k:'dy',label:'分辨率Y',unit:'dpi',x:772,y:400,w:100,h:40},
+  ],
+  delay:[
+    {k:'w1', label:'功率',unit:'W',  x:26, y:44, w:76,h:34},
+    {k:'hz1',label:'频率',unit:'kHz',x:26, y:82, w:76,h:34},
+    {k:'ns1',label:'脉宽',unit:'ns', x:26, y:120,w:76,h:34},
+    {k:'w2', label:'功率',unit:'W',  x:798,y:44, w:76,h:34},
+    {k:'hz2',label:'频率',unit:'kHz',x:798,y:82, w:76,h:34},
+    {k:'ns2',label:'脉宽',unit:'ns', x:798,y:120,w:76,h:34},
+    {k:'start',label:'测试初始值',unit:'µm',x:762,y:214,w:104,h:40,req:1},
+    {k:'step',label:'测试步进值',unit:'µm',x:762,y:264,w:104,h:40,req:1},
+    {k:'count',label:'测试数量',unit:'',x:762,y:314,w:104,h:40,req:1},
+    {k:'x',label:'起雕X',unit:'mm',x:250,y:150,w:96,h:38},
+    {k:'y',label:'起雕Y',unit:'mm',x:360,y:150,w:96,h:38},
+    {k:'mps',label:'线速度',unit:'m/s',x:34,y:248,w:104,h:38},
+    {k:'rpm',label:'角速度',unit:'r/min',x:34,y:334,w:104,h:38},
+    {k:'file',label:'测试文件',unit:'',x:34,y:410,w:280,h:38,req:1},
+  ],
+  tailing:[
+    {k:'w', label:'功率',unit:'W',  x:40, y:96, w:78,h:34},
+    {k:'hz',label:'频率',unit:'kHz',x:40, y:134,w:78,h:34},
+    {k:'ns',label:'脉宽',unit:'ns', x:40, y:172,w:78,h:34},
+    {k:'x',label:'起雕X',unit:'mm',x:250,y:150,w:96,h:38},
+    {k:'y',label:'起雕Y',unit:'mm',x:360,y:150,w:96,h:38},
+    {k:'mps',label:'线速度',unit:'m/s',x:34,y:248,w:104,h:38},
+    {k:'rpm',label:'角速度',unit:'r/min',x:34,y:334,w:104,h:38},
+    {k:'file',label:'测试文件',unit:'',x:34,y:410,w:280,h:38,req:1},
+    {k:'dx',label:'分辨率X',unit:'dpi',x:660,y:400,w:100,h:40},
+    {k:'dy',label:'分辨率Y',unit:'dpi',x:772,y:400,w:100,h:40},
+  ],
+};
+function dbgStep1(){
+  const t=state.test,r=state.roll;
+  let fields=TEST_FIELDS[t.kind];
+  if(t.kind==='tailing'){const L=t.tlaser||1;fields=fields.map(f=>['w','hz','ns'].includes(f.k)?{...f,k:({w:'tw'+L,hz:'thz'+L,ns:'tns'+L})[f.k]}:f);}
+  const bubbles=fields.map(f=>{
+    const v=t.cfg[f.k]??'—';
+    return `<foreignObject x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h||42}">
+      <button xmlns="http://www.w3.org/1999/xhtml" class="tb ${f.req?'req':''}" onclick="editTest('${f.k}','${f.label}','${f.unit}')">
+        <span class="tbl">${f.label}</span><span class="tbv"><b>${v}</b>${f.unit?' '+f.unit:''}</span></button></foreignObject>`;
+  }).join('');
+  const cnt=Math.min(parseInt(t.cfg.count)||7,6);
+  return `<div class="teststage">
+    <svg viewBox="0 0 900 460" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="tcu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-hi)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-lo)"/></linearGradient>
+        <linearGradient id="tst" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#4a545e"/></linearGradient>
+        <marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7 z" fill="var(--muted)"/></marker>
+        <marker id="arb" markerWidth="8" markerHeight="8" refX="2" refY="4" orient="auto"><path d="M7 1 L1 4 L7 7 z" fill="var(--muted)"/></marker>
+      </defs>
+
+      <!-- 光路/激光/激光头：按测试类型 -->
+      ${(t.kind==='offset'||t.kind==='delay') ? `
+      <!-- 双激光(激光1左上 / 激光2右上，抬高)，两激光头挨着打向辊，避开起雕位置图形 -->
+      ${laserIcon(150,80,'激光1',true)}
+      ${laserIcon(750,80,'激光2',true)}
+      <path d="M172 80 H500 V240" stroke="var(--fault)" stroke-width="3" fill="none"/>
+      <path d="M728 80 H548 V240" stroke="var(--fault)" stroke-width="3" fill="none"/>
+      <g>
+        <rect x="484" y="150" width="32" height="26" rx="3" fill="url(#tst)" stroke="#3a4652"/><path d="M488 176 L500 200 L512 176 Z" fill="#2a333c" stroke="var(--copper-lo)"/>
+        <rect x="532" y="150" width="32" height="26" rx="3" fill="url(#tst)" stroke="#3a4652"/><path d="M536 176 L548 200 L560 176 Z" fill="#2a333c" stroke="var(--copper-lo)"/>
+      </g>` : `
+      <!-- 单激光 -->
+      ${laserIcon(200,116,'激光',true)}
+      <path d="M222 116 H560 V240" stroke="var(--fault)" stroke-width="3" fill="none"/>
+      <g><rect x="544" y="150" width="32" height="26" rx="3" fill="url(#tst)" stroke="#3a4652"/><path d="M548 176 L560 200 L572 176 Z" fill="#2a333c" stroke="var(--copper-lo)"/></g>`}
+
+      <!-- 版辊(辊身/辊轴/轴头 中心线 y=300 对齐) -->
+      <rect x="190" y="293" width="52" height="14" fill="url(#tst)"/><rect x="658" y="293" width="52" height="14" fill="url(#tst)"/>
+      <rect x="164" y="270" width="30" height="60" rx="4" fill="url(#tst)"/><rect x="706" y="270" width="30" height="60" rx="4" fill="url(#tst)"/>
+      <rect x="240" y="240" width="420" height="120" rx="12" fill="url(#tcu)"/><ellipse cx="240" cy="300" rx="13" ry="60" fill="url(#tcu)"/>
+      <ellipse cx="240" cy="300" rx="13" ry="60" fill="var(--copper-lo)"/>
+
+      <!-- 辊面测试块(左侧 3 个) -->
+      ${Array.from({length:3},(_,i)=>`<rect x="${300+i*54}" y="258" width="40" height="84" rx="3" fill="#f4ede0" opacity=".92"/><rect x="${304+i*54}" y="264" width="32" height="5" fill="var(--copper-lo)"/>`).join('')}
+
+      <!-- 起雕 X / Y：画在最上层(辊之后)，不被遮挡；指第一个测试块相对版辊左/上边缘 -->
+      <g stroke="var(--set)" stroke-width="1.6" fill="none">
+        <!-- X：辊左边缘(x=240) → 第一个块左边(x=300)，在块上方 y=250 处 -->
+        <path d="M240 250 H300" marker-start="url(#arb)" marker-end="url(#ar)"/>
+        <path d="M240 240 V256 M300 240 V258" stroke-dasharray="2 2" opacity=".7"/>
+        <!-- Y：版辊上边缘(y=240) → 第一个块右上角(y=258)，在块右上角 x=340 处 -->
+        <path d="M340 240 V258" marker-start="url(#arb)" marker-end="url(#ar)"/>
+        <path d="M322 240 H352 M336 258 H356" stroke-dasharray="2 2" opacity=".7"/>
+      </g>
+      <g stroke="var(--muted)" stroke-width="1.2" fill="none" opacity=".75">
+        <path d="M298 188 V244" marker-end="url(#ar)"/>          <!-- 起雕X 值框→X线 -->
+        <path d="M408 188 V214 H340 V236" marker-end="url(#ar)"/> <!-- 起雕Y 值框→图块右上角Y线 -->
+      </g>
+
+      <!-- 版辊长度(辊下方横向标注) -->
+      <g stroke="var(--muted)" stroke-width="1.3" fill="none"><path d="M240 392 H660" marker-start="url(#arb)" marker-end="url(#ar)"/></g>
+      ${roLabelDark('版辊长度',(r.len||'3000')+' mm',388,374)}
+      <!-- 周长：辊身内部右侧竖向指示线，标签放线的左边 -->
+      <g stroke="#1a1008" stroke-width="1.4" fill="none"><path d="M636 250 V350"/><path d="M632 254 l4 -5 l4 5 M632 346 l4 5 l4 -5" fill="#1a1008"/></g>
+      ${roLabelDark('周长',(r.circ||'784.7')+' mm',502,286)}
+
+      <!-- 拖影：左侧三参数上方 激光1/2 单选 -->
+      ${t.kind==='tailing' ? `<foreignObject x="26" y="56" width="110" height="32">
+        <div xmlns="http://www.w3.org/1999/xhtml" class="tlaser">
+          <button class="tlr ${t.tlaser===1?'on':''}" onclick="setTLaser(1)"><span class="rd"></span>激光1</button>
+          <button class="tlr ${t.tlaser===2?'on':''}" onclick="setTLaser(2)"><span class="rd"></span>激光2</button>
+        </div></foreignObject>` : ''}
+
+      <!-- 参数气泡 -->
+      ${bubbles}
+    </svg>
+  </div>
+  <div class="dbgfoot"><span class="hint">点参数气泡弹键盘；红点=必填。焦距值=激光头到辊面距离；版辊长度/周长引用版辊尺寸页(只读)。</span>
+    <button class="btn primary" onclick="gotoEngrave()">下一步：雕刻测试 →</button></div>`;
+}
+function editTest(key,label,unit){openKeypadFor(`${label}${unit?'（'+unit+'）':''}`, state.test.cfg[key], v=>{state.test.cfg[key]=v;});}
+function setTLaser(n){state.test.tlaser=n;render();}
+function gotoEngrave(){state.test.step=2;state.test.engraved=false;render();}
+
+/* 步骤2：雕刻测试 */
+function dbgStep2(){
+  const t=state.test,m=TESTMETA[t.kind],n=parseInt(t.cfg.count)||9;
+  return `<div class="engstep">
+    <div class="engbig">${TEST_ICON[t.kind]}</div>
+    <div class="engtxt">${t.engraved?'✓ 测试雕刻已完成，可进入选优':'即将在辊面雕刻 <b>'+n+'</b> 个测试块（'+m.start+' 从 '+t.cfg.start+' 起，步进 '+t.cfg.step+'）'}</div>
+    <div class="engprog"><div class="engbar" style="width:${t.engraved?100:0}%"></div></div>
+    <div class="dbgfoot" style="justify-content:center;gap:12px">
+      <button class="btn" onclick="state.test.step=1;render()">← 返回参数</button>
+      ${t.engraved
+        ? `<button class="btn primary" onclick="gotoSelect()">进入选优 →</button>`
+        : `<button class="btn primary" onclick="runEngrave()">▶ 开始雕刻测试</button>`}
+    </div></div>`;
+}
+function runEngrave(){const c=state.test.cfg,n=parseInt(c.count)||9;
+  state.test.candidates=Array.from({length:n},(_,i)=>+(parseFloat(c.start)+i*parseFloat(c.step)).toFixed(2));
+  state.test.engraved=true;render();}
+function gotoSelect(){state.test.step=3;state.test.sel=null;render();}
+
+/* 步骤3：选优确认 */
+function dbgStep3(){
+  const t=state.test,m=TESTMETA[t.kind];
+  const cards=t.candidates.map((v,i)=>`<div class="cand ${t.sel===i?'sel':''}" onclick="state.test.sel=${i};render()">
+    <div class="cn">${i+1}</div><div class="cbox"><span class="cph">${TEST_ICON[t.kind]}</span></div><div class="cv num">${v}${m.unit}</div></div>`).join('');
+  const selVal=t.sel!=null?t.candidates[t.sel]+m.unit:'—';
+  return `<div class="selstep">
+    <div class="selhint">请观察实际雕刻块，选择最佳的一个（候选 = 初始值 + 步进 × 序号）</div>
+    <div class="candidates">${cards}</div>
+    <div class="dbgfoot">
+      <span class="selsum">已选：<b class="num">${selVal}</b> ${t.sel!=null?'→ 将保存到配置':''}</span>
+      <button class="btn" onclick="state.test.step=2;render()">← 返回</button>
+      <button class="btn ${t.sel!=null?'primary':''}" onclick="confirmTest()">✓ 确认${t.kind==='focus'?'焦距值':'选择'}</button>
+    </div></div>`;
+}
+function confirmTest(){if(state.test.sel==null){toast('请先选一个');return;}
+  toast(`已确认 ${state.test.candidates[state.test.sel]}${TESTMETA[state.test.kind].unit}，保存到配置`);}
+
+/* ==== 服务模式 ==== */
+let svcTab='monitor';
+function pService(){
+  const nav=[['monitor','监测'],['config','机器参数配置']].map(([k,l])=>`<div class="svctab ${svcTab===k?'on':''}" onclick="svcTab='${k}';render()">${l}</div>`).join('');
+  body(`<div class="svcwrap">
+    <div class="svcnav">${nav}</div>
+    <div class="svcpage">${svcTab==='monitor'?svcMonitor():svcConfig()}</div>
+  </div>`);
+}
+// 状态圆点
+function sdot(ok){return `<span class="sdot ${ok?'ok':'bad'}"></span>`;}
+function svcMonitor(){
+  const temps=MON_TEMP.map(([n,v])=>`<tr><td class="k">${n}</td><td class="num ${(v<10||v>40)?'bad':''}">${v.toFixed(1)}</td><td class="num">10.0</td><td class="num">40.0</td></tr>`).join('');
+  return `<div class="montop">
+    <!-- 冷却水 管路示意 -->
+    <div class="mzone"><div class="mzh">冷却水 Cooling Water</div>
+      <div class="pipe">
+        <span class="pico">≈</span>
+        <span class="pnode">${sdot(1)}<em>Chiller</em></span>
+        <span class="pline"></span>
+        <span class="pnode">${sdot(1)}<em>流量</em></span>
+        <span class="pline"></span>
+        <span class="preads">
+          <span class="pr"><i>主驱动 S8.46</i><b class="num">3.5</b> l/min</span>
+          <span class="pr"><i>光陷阱 S8.41</i><b class="num">5.4</b> l/min</span>
+          <span class="pr"><i>激光出口 S8.42</i><b class="num">1.1</b> l/min</span>
+          <span class="pr"><i>激光驱动 S8.44</i><b class="num">4.9</b> l/min</span>
+        </span>
+        <span class="ptemp"><i>Chiller 温度 RT.43</i><b class="num">31.5</b> °C</span>
+      </div>
+    </div>
+    <!-- 压缩空气 管路示意 -->
+    <div class="mzone"><div class="mzh">压缩空气 Compressed Air</div>
+      <div class="pipe">
+        <span class="pico">⇥</span>
+        <span class="pnode">${sdot(1)}<em>S8.20</em></span>
+        <span class="pline"></span>
+        <span class="pvalve">⋈</span>
+        <span class="pline"></span>
+        <span class="pnode">${sdot(0)}<em>排气 Y8.30</em></span>
+        <span class="pbad num">382.0 hPa</span>
+        <span class="pr" style="margin-left:auto"><i>台面气压 S8.20</i><b class="num">4.0</b> Bar</span>
+      </div>
+    </div>
+  </div>
+  <div class="montemp"><div class="mzh">温度信息（只读，超限标红）</div>
+    <div class="svcmon"><table class="mon"><tr><th class="k">部件</th><th>当前°C</th><th>Low</th><th>High</th></tr>${temps}</table></div>
+  </div>`;
+}
+function svcConfig(){
+  return `<div class="cfgph">
+    <div class="cfgicon">⚙</div>
+    <div class="cfgt">机器参数配置</div>
+    <div class="cfgd">极限值 / 报警值 / 校准参数（密码保护）——此页待设计，占位。</div>
+    <div class="btnrow" style="margin-top:14px;justify-content:center"><button class="btn">🔒 输入密码进入…</button></div>
+  </div>`;
+}
+
+/* ==== toast ==== */
+let tt;function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),1600);}
+
+/* ==== init ==== */
+document.addEventListener('input',e=>{if(e.target.dataset.tk)state.test.cfg[e.target.dataset.tk]=e.target.value;});
+fit();render();
+setInterval(()=>{if(state.page==='engrave'&&state.eng.running)render();},120);
+</script>
+</body>
+</html>

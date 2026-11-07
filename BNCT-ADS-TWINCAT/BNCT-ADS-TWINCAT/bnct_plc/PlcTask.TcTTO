@@ -16,6 +16,9 @@
     <PouCall>
       <Name>GVL_TCSSys</Name>
     </PouCall>
+    <PouCall>
+      <Name>GVL</Name>
+    </PouCall>
     <TaskFBGuid>{e2dfc4bb-db05-45a8-a372-7345856399f9}</TaskFBGuid>
     <Fb_init>{58815ec9-fcd4-4662-a562-0f5d35e61476}</Fb_init>
     <Fb_exit>{2cc49593-e41f-4ac0-a5c4-7e280b0c159c}</Fb_exit>

@@ -8,6 +8,9 @@
         对应 Assets/本机HMI原型_1024x768.html 的 pRoll()：900x380 的版辊示意图（Viewbox 等比缩放，
         内部坐标照抄原型 SVG），10 个字段气泡按原型 ROLL_FIELDS 的 x/y/w/h 原样叠在图上——
         红色=手动输入(点击弹 NumericInputDialog)，绿色=自动检测(只读)。下方图例 + 检测按钮行。
+        示意图/检测按钮行的 IsEnabled 都绑 RollViewModel.Ready（GVL.ADSData.CylinderEdit.Ready 为 0
+        时页面所有命令不可操作）；锁定标识没有放在这个页面里，而是跟"版辊尺寸"标题同一行显示在
+        MainWindow 的页头（见 RollViewModel.HasHeaderBadge/HeaderBadgeText 和 MainWindow.xaml）。
     -->
     <UserControl.Resources>
         <LinearGradientBrush x:Key="RollCopperBrush" StartPoint="0,0" EndPoint="0,1">
@@ -58,8 +61,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 版辊示意图（rollstage） -->
-        <Border Grid.Row="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,10">
+        <!-- 版辊示意图（rollstage）；IsEnabled 绑 Ready——0 时手输气泡不可点 -->
+        <Border Grid.Row="0" IsEnabled="{Binding Ready}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,10">
             <Border.Background>
                 <RadialGradientBrush Center="0.5,0.2" GradientOrigin="0.5,0.2" RadiusX="0.9" RadiusY="0.9">
                     <GradientStop Color="#182029" Offset="0" />
@@ -120,7 +123,7 @@
                     <Button Canvas.Left="66" Canvas.Top="234" Width="120" Height="40" Style="{StaticResource RollFieldButtonStyle}"
                             DataContext="{Binding Mps}"
                             Command="{Binding DataContext.EditFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                            CommandParameter="{Binding}" Click="Button_Click" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                            CommandParameter="{Binding}" HorizontalAlignment="Center" VerticalAlignment="Top" />
                     <Ellipse Canvas.Left="446" Canvas.Top="186" Width="8" Height="8" Fill="#66000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Canvas>
             </Viewbox>
@@ -134,16 +137,15 @@
             <TextBlock Text="绿=机器自动检测(只读)" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" />
         </StackPanel>
 
-        <!-- 检测按钮行（btnrow） -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal">
+        <!-- 检测按钮行（btnrow）：IsEnabled 绑 Ready，三个按钮可点性再各自绑 Enable*Check（走 Command 的
+             CanExecute 自动禁用），不再由 HMI 判断手输是否填齐 -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" IsEnabled="{Binding Ready}">
             <Button Content="开始检测（全部）" Command="{Binding DetectAllCommand}" Margin="0,0,10,0"
-                    Background="{Binding IsManualFilled, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#3FB984|#1E2831'}"
-                    Foreground="{Binding IsManualFilled, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#06120C|#E6EDF3'}" />
+                    Background="{StaticResource SetBrush}" Foreground="#06120C" />
             <Button Content="周长检测" Command="{Binding DetectCircCommand}" Margin="0,0,10,0"
                     Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
             <Button Content="跳动检测" Command="{Binding DetectRunoutCommand}" Margin="0,0,10,0"
                     Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
-            <TextBlock Text="{Binding ManualFilledHintText}" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
         </StackPanel>
 
         <!-- toast 提示条 -->

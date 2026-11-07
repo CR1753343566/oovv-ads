@@ -1,24 +1,25 @@
 namespace oovv_ads_control.ViewModels.Pages
 {
     /// <summary>
-    /// 雕刻页单个激光通道的参数状态，对应原型 state.eng.l1/l2（激活/功率/脉冲频率/脉冲宽度）。
-    /// 三个数值字段各自是场景图上的一个小气泡，点击弹 NumericInputDialog 单独编辑（EngraveViewModel.EditLaserField）。
-    /// IsActive 只用来决定激光图标的发光颜色，这一版原型里已经没有能改它的界面了（原来的整卡片配置弹窗被拆成了逐字段气泡）。
+    /// 雕刻页单个激光通道的实际参数（功率/频率/脉宽），对应变量表 V1.1 里
+    /// GVL.ADSData.CarveItem.ActualPowerLaser1/ActualFreqLaser1/ActualPulseLaser1（激光2 同理）。
+    ///
+    /// 这三项在变量表里是<b>只读</b>（"读"），所以界面上只展示、不可点击编辑——原来那套
+    /// "点气泡弹 NumericInputDialog 改值"的写法已经去掉了（见 EngraveView.xaml 的激光参数气泡）。
+    /// 值可空：没收到推送/断线时是 null，显示成 "--"，不停留在可能过期的旧值上。
+    /// IsActive 只用来决定激光图标的发光颜色，变量表里目前没有对应的信号，仍是本地固定值。
     /// </summary>
     public sealed class LaserConfig : ViewModelBase
     {
         private bool _isActive;
-        private double _power;
-        private double _pulseRepetition;
-        private double _pulseDuration;
+        private double? _power;
+        private double? _freq;
+        private double? _pulse;
 
-        public LaserConfig(string name, bool active, double power, double pulseRepetition, double pulseDuration)
+        public LaserConfig(string name, bool active)
         {
             Name = name;
             _isActive = active;
-            _power = power;
-            _pulseRepetition = pulseRepetition;
-            _pulseDuration = pulseDuration;
         }
 
         public string Name { get; }
@@ -29,25 +30,44 @@ namespace oovv_ads_control.ViewModels.Pages
             set => SetField(ref _isActive, value);
         }
 
-        /// <summary>Laser-Power，单位 W。</summary>
-        public double Power
+        /// <summary>实际功率，W（只读遥测）。</summary>
+        public double? Power
         {
             get => _power;
-            set => SetField(ref _power, value);
+            set
+            {
+                if (SetField(ref _power, value))
+                    OnPropertyChanged(nameof(PowerText));
+            }
         }
 
-        /// <summary>Pulse-Repetition，单位 kHz。</summary>
-        public double PulseRepetition
+        /// <summary>实际频率，Hz（只读遥测，V1.1 变量表单位是 Hz）。</summary>
+        public double? Freq
         {
-            get => _pulseRepetition;
-            set => SetField(ref _pulseRepetition, value);
+            get => _freq;
+            set
+            {
+                if (SetField(ref _freq, value))
+                    OnPropertyChanged(nameof(FreqText));
+            }
         }
 
-        /// <summary>Pulse-Duration，单位 ns。</summary>
-        public double PulseDuration
+        /// <summary>实际脉宽，ns（只读遥测）。</summary>
+        public double? Pulse
         {
-            get => _pulseDuration;
-            set => SetField(ref _pulseDuration, value);
+            get => _pulse;
+            set
+            {
+                if (SetField(ref _pulse, value))
+                    OnPropertyChanged(nameof(PulseText));
+            }
         }
+
+        // 单位文字在 XAML 里单独一个小字号 TextBlock，这里只给数值部分，未知时显示 --
+        public string PowerText => Format(Power);
+        public string FreqText => Format(Freq);
+        public string PulseText => Format(Pulse);
+
+        private static string Format(double? value) => value.HasValue ? value.Value.ToString("0.#") : "--";
     }
 }

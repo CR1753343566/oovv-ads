@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="EngravingFileParameterStruct" Id="{e3032786-5f49-47ee-bf0e-0261a487c0f7}">
+    <Declaration><![CDATA[(*
+	雕刻文件参数，符号路径：GVL.ADSData.CarveItem.EngravingFileParameter。
+	来源：滚筒激光雕刻系统HMI&PLC ADS通讯变量表V1.1.xlsx Sheet1 第 61-71 行（序号 55-65）。
+
+	上位机侧的对应关系跟别的结构体不太一样，改这里之前先看清楚：
+	- FileName 是 STRING，C# 的 struct 里放不了引用类型（MemoryMarshal.Read 要求 unmanaged），
+	  所以上位机没有把整个子结构做成一个 C# struct；FileName 单独走
+	  PlcVariables.AdsData.CarveItem.EngravingFileParameter.FileName 这个 PlcVariable<string> 读写。
+	- X 往后这 10 个字段在内存里是连续的，上位机用 Models/AdsData/CarveItemFileParameterStruct.cs
+	  这个 10 字段的 struct，直接订阅 "....EngravingFileParameter.X" 这个符号、按它的大小订一段，
+	  所以 FileName 具体声明多长都不影响上位机（偏移由符号名解析，不是 HMI 自己算的）。
+	- 也正因如此，X..LaserPriority 这 10 个字段的顺序和类型必须跟 C# 那个 struct 严格一致，
+	  改动时两边一起改；FileName 的长度可以单独调整，不影响后面的解析。
+*)
+TYPE EngravingFileParameterStruct :
+STRUCT
+	FileName		:STRING;	// 文件名（读写）
+	X				:REAL;		// 起雕 X（读写）
+	Y				:REAL;		// 起雕 Y（读写）
+	FocusStep		:REAL;		// 焦距值步进（读写）
+	SeamlessJoint	:BOOL;		// 无缝接 0-无缝接 1-缝接（读写）
+	Jump			:BOOL;		// 蛙跳 0-无蛙跳 1-蛙跳（读写）
+	XResolution		:REAL;		// 分辨率 X（读写）
+	YResolution		:REAL;		// 分辨率 Y（读写）
+	SpindleSpeed	:REAL;		// 转速（读写）
+	DualLaser		:BOOL;		// 双光 0-无双光 1-双光（读写）
+	LaserPriority	:UINT;		// 优先激光 1-1#激光 2-2#激光（读写）
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

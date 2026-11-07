@@ -30,7 +30,7 @@ namespace oovv_ads_control.ViewModels.Pages
                 TestField.Numeric("y", "起雕Y", "mm", 368, 150, 104, 46, false, c => c.Y, (c, v) => c.Y = v),
                 TestField.Numeric("mps", "线速度", "m/s", 34, 248, 112, 46, false, c => c.Mps, (c, v) => c.Mps = v),
                 TestField.Numeric("rpm", "角速度", "r/min", 34, 334, 112, 46, false, c => c.Rpm, (c, v) => c.Rpm = v),
-                TestField.Text("file", "测试文件", "", 34, 410, 288, 46, true, c => c.File, (c, v) => c.File = v),
+                TestField.FileSelect("file", "测试文件", "", 34, 410, 288, 46, true, c => c.File, (c, v) => c.File = v),
             };
 
             foreach (var field in fields)

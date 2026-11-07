@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.16">
+  <DUT Name="GPersistentVarStruct" Id="{f4b3f500-c6d7-4fad-b7a8-50cedda07aa4}">
+    <Declaration><![CDATA[(*
+	GVL 程序里跟 ADSData 平级的另一个成员（符号路径：GVL.gPersistentVar），见 GVL.TcPOU。
+	目前只有 Motion 这一组（X/Y/Z 三轴手动设置速度），以后如果变量表里再出现 gPersistentVar
+	开头的新变量，照这个样子加新成员进来即可。
+*)
+TYPE GPersistentVarStruct :
+STRUCT
+	Motion	:GPersistentVarMotionStruct;	// X/Y/Z 三轴手动设置速度，变量表 V1.1 新增
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>
