@@ -1,0 +1,291 @@
+// =============================================================================
+// laser_process.proto  —  v0.2 WatchJob 草案
+// 上位机(WPF, 客户端)  <->  激光处理程序(Linux, 服务端)
+//
+// 本次仅调整作业订阅契约;业务参数沿用 v0.1,此前指出的单位等问题尚未修订。
+// WatchJob 为主通道,GetJob 为兜底;具体时序与保活约定见 ../WatchJob协议说明.md。
+// 当前 Python Demo 使用本协议;业务参数的待修订项见 README.md。
+//
+// 约定:
+//   1. 长度单位 mm;分辨率 dpi;转速 r/min。
+//   2. 所有枚举的 0 值都是 *_UNSPECIFIED,服务端收到 0 必须按"未填写"报错。
+//   3. proto3 标量没有"未设置"状态,凡是合法值可能为 0/false 的字段,
+//      使用 `optional` 或子消息,服务端必须用 has_xxx 判断是否填写。
+//   4. 字段编号一旦发布不得复用;删除字段必须写 reserved。
+//   5. 标注【待确认】的内容见《对接确认问卷》,确认后可能调整。
+// =============================================================================
+syntax = "proto3";
+
+package laser.v1;
+
+option csharp_namespace = "Laser.V1";
+
+service LaserProcess {
+  // 查询服务端版本与能力(替代旧协议的 PING)。
+  rpc GetServerInfo (GetServerInfoRequest) returns (GetServerInfoReply);
+
+  // 提交雕刻作业。参数校验同步返回;图像处理异步执行。
+  // 以 job_id 做幂等:同一 job_id 且内容相同 => 返回已有作业,不重复执行。
+  rpc SubmitJob (SubmitJobRequest) returns (SubmitJobReply);
+
+  // 主要状态通道:先推当前快照,再推状态/进度变化和空闲心跳。
+  // 成功、失败、取消均推送终态快照后以 gRPC OK 结束流。
+  // 订阅已结束的作业:只推一条终态初始快照,随后结束。
+  // 不存在/非法 job_id:推一条带非 OK 业务 status 的初始快照后结束。
+  // 不设置短 deadline;取消此 RPC 只停止订阅,不会取消作业。
+  rpc WatchJob (GetJobRequest) returns (stream WatchJobEvent);
+
+  // 兜底查询:流异常/心跳超时后获取当前状态;不是常态轮询主通道。
+  rpc GetJob (GetJobRequest) returns (GetJobReply);
+
+  // 取消作业。与取消 WatchJob 订阅是两个不同操作。
+  rpc CancelJob (CancelJobRequest) returns (CancelJobReply);
+}
+
+// ------------------------------- 枚举 ----------------------------------------
+
+enum EngraveType {
+  ENGRAVE_TYPE_UNSPECIFIED = 0;
+  ENGRAVE_TYPE_DIRECT      = 1;   // 直雕
+  ENGRAVE_TYPE_CERAMIC     = 2;   // 陶瓷
+  ENGRAVE_TYPE_VINYL       = 3;   // 黑胶
+}
+
+enum EngraveMode {
+  ENGRAVE_MODE_UNSPECIFIED = 0;
+  ENGRAVE_MODE_PRODUCTION  = 1;   // 正式雕刻
+  ENGRAVE_MODE_DEBUG       = 2;   // 系统调试雕刻(必须带 debug_test)
+}
+
+enum LaserSelect {
+  LASER_SELECT_UNSPECIFIED = 0;
+  LASER_SELECT_1           = 1;   // 单光,laser#1
+  LASER_SELECT_2           = 2;   // 单光,laser#2
+  LASER_SELECT_DUAL        = 3;   // 双光(光路数 = 2)
+}
+
+enum ScanMode {
+  SCAN_MODE_UNSPECIFIED = 0;
+  SCAN_MODE_STEP        = 1;      // 步进【待确认:选项名称】
+  SCAN_MODE_SPIRAL      = 2;      // 螺旋
+}
+
+enum ArrangeMode {
+  ARRANGE_MODE_UNSPECIFIED = 0;
+  ARRANGE_MODE_HORIZONTAL  = 1;   // 水平排列
+  ARRANGE_MODE_VERTICAL    = 2;   // 垂直排列
+}
+
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_QUEUED      = 1;
+  JOB_STATE_RUNNING     = 2;
+  JOB_STATE_SUCCEEDED   = 3;
+  JOB_STATE_FAILED      = 4;
+  JOB_STATE_CANCELED    = 5;
+}
+
+// 所有事件均携带完整快照,客户端不需要合并增量字段。
+enum WatchJobEventType {
+  WATCH_JOB_EVENT_TYPE_UNSPECIFIED = 0;
+  WATCH_JOB_EVENT_TYPE_SNAPSHOT    = 1;   // 每条新订阅的第一条事件
+  WATCH_JOB_EVENT_TYPE_UPDATE      = 2;   // 状态或进度变化,包括终态
+  WATCH_JOB_EVENT_TYPE_HEARTBEAT   = 3;   // 约 10 秒没有其他推送时发送
+}
+
+// 业务错误码(与 gRPC 传输状态码分开)。编号为 v0.1 重新整理,不要求与旧 CSV 协议一致。
+enum ErrorCode {
+  ERROR_CODE_OK = 0;
+
+  // 1xxx 请求/参数(SubmitJob 同步返回)
+  ERROR_CODE_INVALID_PARAMETER       = 1001;  // 取值/范围非法
+  ERROR_CODE_MISSING_FIELD           = 1002;  // 必填字段未填
+  ERROR_CODE_PARAMETER_CONFLICT      = 1003;  // 字段间冲突(如光路与测试类型)
+  ERROR_CODE_UNSPECIFIED_ENUM        = 1004;  // 枚举为 UNSPECIFIED 或未知值
+  ERROR_CODE_PATH_ILLEGAL            = 1005;  // 文件名含 ".." / 绝对路径 / 非法字符
+  ERROR_CODE_CURVE_INVALID           = 1006;  // 映射曲线内容/哈希校验失败
+  ERROR_CODE_JOB_ID_CONFLICT         = 1007;  // 同一 job_id 但内容不同
+
+  // 2xxx 图像处理(作业异步失败,见 job_error)
+  ERROR_CODE_IMAGE_NOT_FOUND         = 2001;
+  ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED= 2002;  // 位深/压缩/布局不支持
+  ERROR_CODE_COORDINATE_OUT_OF_RANGE = 2003;  // 起始坐标或版面超出范围
+  ERROR_CODE_DPI_INVALID             = 2004;  // 图像缺少 DPI 或与雕刻分辨率不一致且无法处理
+  ERROR_CODE_IMAGE_READ_FAILED       = 2005;
+  ERROR_CODE_IMAGE_TOO_LARGE         = 2006;  // 内存不足/超过上限
+
+  // 3xxx 作业管理
+  ERROR_CODE_JOB_NOT_FOUND           = 3001;
+  ERROR_CODE_JOB_TIMEOUT             = 3002;
+  ERROR_CODE_SERVER_BUSY             = 3003;  // 已有作业在运行(v0.1 同时只允许 1 个)
+  ERROR_CODE_JOB_ALREADY_FINISHED    = 3004;  // 取消时作业已结束
+
+  // 9xxx
+  ERROR_CODE_INTERNAL                = 9000;
+}
+
+// ------------------------------- 基础消息 --------------------------------------
+
+message Status {
+  ErrorCode code    = 1;
+  string    message = 2;   // 人可读的英文或中文说明
+  string    field   = 3;   // 出错字段名,如 "params.dpi_x";无则为空
+}
+
+message Point2D {
+  double x_mm = 1;
+  double y_mm = 2;
+}
+
+// 映射曲线:传内容,不传路径(Windows 路径在 Linux 上无意义)。
+message CurveData {
+  string name    = 1;   // 仅用于显示/日志
+  bytes  content = 2;   // 曲线文件完整内容
+  string sha256  = 3;   // content 的 SHA-256 十六进制小写,服务端校验
+}
+
+// 系统配置快照:来自上位机配置文件,随每次作业发送,便于追溯与复现。
+message SystemConfig {
+  optional bool   noise_enabled     = 1;   // 文件处理是否加噪点
+  optional uint32 noise_threshold   = 2;   // 0-50(暂定);0 为合法值,故用 optional
+  uint32          encoder_lines     = 3;   // 编码器线数 G,例 9000【待确认用途】
+  uint32          pre_coupling_turns= 4;   // 轴耦合前旋转圈数,例 3(暂定)
+  uint32          leap_min_columns  = 5;   // 蛙跳最小数列,例 5(暂定)
+  optional bool   keep_parsed_data  = 6;   // 解析数据是否保存在服务端本地
+  optional uint64 noise_seed        = 7;   // 【新增建议】随机种子,保证加噪结果可复现
+}
+
+// ------------------------------- 调试测试参数 ----------------------------------
+
+message FocusTest {            // 焦距测试
+  double      start_mm    = 1; // 焦距初始值
+  double      step_mm     = 2; // 焦距步进值
+  uint32      count       = 3; // 测试数量,必须为奇数
+  double      file_gap_mm = 4; // 测试文件间隔值
+  ArrangeMode arrange     = 5;
+}
+
+message OffsetTest {           // OFFSET 测试(必须双光)
+  double      start_mm    = 1; // OFFSET 初始值【待确认单位】
+  uint32      count       = 2; // 必须为奇数
+  double      step_mm     = 3;
+  double      file_gap_mm = 4;
+  ArrangeMode arrange     = 5;
+}
+
+message DelayTest {            // 延迟测试(必须双光)
+  double      start_mm    = 1; // 延迟测试初始值【待确认:单位 mm 是否为距离换算】
+  double      step_mm     = 2;
+  uint32      count       = 3; // 必须为奇数
+  double      file_gap_mm = 4;
+  ArrangeMode arrange     = 5;
+}
+
+message SmearTest {}           // 拖影测试:原表无参数【待确认】
+
+// ------------------------------- 作业参数 --------------------------------------
+
+message JobParams {
+  EngraveType engrave_type = 1;
+  EngraveMode engrave_mode = 2;
+
+  string          image_name        = 3;  // 相对文件名,ASCII,区分大小写
+  optional string image_name_laser2 = 4;  // 【待确认】双光是否使用第二个文件;空则两束光共用 image_name
+
+  uint32 dpi_x = 5;                       // 雕刻分辨率 X(dpi)
+  uint32 dpi_y = 6;                       // 雕刻分辨率 Y(dpi)
+
+  double roller_diameter_mm    = 7;       // 版辊直径【待确认:是直径还是周长】
+  double roller_face_length_mm = 8;       // 版辊面长
+
+  LaserSelect laser_select = 9;           // 光路数由此推出(DUAL=2,其余=1),不再单设光路数字段【待确认】
+
+  Point2D start = 10;                     // 起始雕刻坐标(子消息:可判断是否填写)【待确认:坐标原点】
+
+  optional bool leap_enabled = 11;        // 蛙跳
+  optional bool seamless     = 12;        // 无缝接雕刻
+  ScanMode      scan_mode    = 13;        // 步进/螺旋
+
+  double speed_rpm = 14;                  // 雕刻速度,权威单位 r/min;m/s 由服务端按周长推出【待确认】
+
+  CurveData curve = 15;                   // 雕刻映射曲线
+
+  optional double offset_mm = 16;         // 【新增建议】双光正式雕刻使用的 OFFSET;来源待确认
+
+  SystemConfig config = 17;
+
+  // 仅 engrave_mode = DEBUG 时必须且只能填其中一个
+  oneof debug_test {
+    FocusTest  focus_test  = 20;
+    OffsetTest offset_test = 21;
+    DelayTest  delay_test  = 22;
+    SmearTest  smear_test  = 23;
+  }
+
+  reserved 18, 19;                        // 预留
+}
+
+// ------------------------------- 结果 ------------------------------------------
+
+message LeapRange {                       // 蛙跳起止列号
+  uint32 start_col = 1;                   // 【待确认:0 起还是 1 起】
+  uint32 end_col   = 2;                   // 含端点【待确认】
+}
+
+message JobResult {
+  double advance_mm       = 1;            // X 轴步进值 Advance = 25.4 / dpi_x
+  uint32 image_width_px   = 2;            // 处理后图像宽(像素列数)
+  uint32 image_height_px  = 3;
+  uint32 total_columns    = 4;            // 总列数(单光/双光均以此为准,整数)
+  uint32 columns_laser1   = 5;            // 双光时:激光1文件列数
+  uint32 offset_columns   = 6;            // 双光时:OFFSET 折算列数
+  double line_speed_mps   = 7;            // 线速度 = π × 直径 × rpm / 60 / 1000
+  repeated LeapRange leaps = 8;           // 蛙跳起止列号列表,按列号升序、互不重叠
+}
+
+// ------------------------------- 请求/响应 -------------------------------------
+
+message GetServerInfoRequest {}
+message GetServerInfoReply {
+  string server_version = 1;
+  string api_version    = 2;              // 例 "laser.v1"
+  uint32 max_message_bytes = 3;
+  repeated string supported_image_formats = 4;
+}
+
+message SubmitJobRequest {
+  string    job_id = 1;                   // 客户端生成的 UUID,用于幂等
+  JobParams params = 2;
+}
+message SubmitJobReply {
+  Status   status = 1;                    // 参数校验结果(同步)
+  string   job_id = 2;
+  JobState state  = 3;
+}
+
+message GetJobRequest { string job_id = 1; }
+message GetJobReply {
+  Status    status           = 1;         // 查询/订阅自身的结果,必须显式设置
+  string    job_id           = 2;
+  JobState  state            = 3;
+  uint32    progress_percent = 4;         // 0-100,每个作业内不倒退;100 不代表成功
+  Status    job_error        = 5;         // state = FAILED 时必须存在且 code 非 OK
+  JobResult result           = 6;         // state = SUCCEEDED 时必须存在,其他状态不携带
+  uint64    revision         = 7;         // 同一作业的公开快照版本,从 1 开始;查询/心跳不递增
+}
+
+message WatchJobEvent {
+  WatchJobEventType event_type = 1;
+  GetJobReply snapshot = 2;               // 必须携带完整快照,包括 HEARTBEAT
+  // 快照版本允许跳号(中间进度被合并),但同一订阅内不得倒退。
+  // 首条为 SNAPSHOT;后续变化为 UPDATE;无其他推送约 10 秒则 HEARTBEAT。
+  // 进度单独变化:相对已推送值至少变化 1 个百分点且间隔 >= 500 ms。
+  // 不足间隔时缓存最新进度并定时补发,不能等待下一次进度回调才补发。
+  // 状态变化/终态不受进度限频影响;终态只发送一次后关闭流。
+}
+
+message CancelJobRequest { string job_id = 1; }
+message CancelJobReply {
+  Status   status = 1;
+  JobState state  = 2;
+}

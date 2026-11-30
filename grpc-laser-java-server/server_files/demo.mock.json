@@ -1,0 +1,14 @@
+{
+  "demo_format": "laser-process-mock-v1",
+  "description": "人工模拟数据，不是真实文件。列号以 0 起始、含端点编写，仅为 Demo 样例约定。",
+  "image_width_px": 12000,
+  "image_height_px": 6000,
+  "single_total_columns": 12000,
+  "dual_total_columns": 12320,
+  "columns_laser1": 12000,
+  "offset_columns": 320,
+  "leaps": [
+    {"start_col": 100, "end_col": 140},
+    {"start_col": 800, "end_col": 920}
+  ]
+}

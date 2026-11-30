@@ -1,0 +1,221 @@
+// =============================================================================
+// laser_process.proto  —  v0.1 草案
+// 上位机(WPF, 客户端)  <->  激光处理程序(Linux, 服务端)
+//
+// 约定:
+//   1. 长度单位 mm;分辨率 dpi;转速 r/min。
+//   2. 所有枚举的 0 值都是 *_UNSPECIFIED,服务端收到 0 必须按"未填写"报错。
+//   3. proto3 标量没有"未设置"状态,凡是合法值可能为 0/false 的字段,
+//      使用 `optional` 或子消息,服务端必须用 has_xxx 判断是否填写。
+//   4. 字段编号一旦发布不得复用;删除字段必须写 reserved。
+//  
+// =============================================================================
+
+
+syntax = "proto3";
+
+package engraving.v1;
+
+option csharp_namespace = "OovvAdsControl.Grpc.Engraving.V1";
+
+// 仅描述文件解析任务，不包含激光输出、运动或 PLC 控制指令。
+// mTLS 在 gRPC Channel/Server 层配置，不在消息中传递证书、私钥或密码。
+service EngravingParser
+{
+    // 单次调用依次返回进度及一个终态（result 或 failure），随后关闭流。
+    // 不提供文件上传、显式取消、断线续查，也不承诺请求自动去重。
+    rpc ParseTask(ParseTaskRequest) returns (stream ParseTaskEvent);
+}
+
+message ParseTaskRequest
+{
+    // 客户端为每次提交生成非空唯一标识，用于日志关联；不是续查凭据。
+    string task_id = 1;
+    EngravingParameters engraving = 2;
+    ProcessingSettings processing = 3;
+
+    // 暂按每次最多一种测试建模，待业务确认。
+    // 正式雕刻不设置；系统调试雕刻必须设置其中一项。
+    oneof debug_test
+    {
+        FocusTestParameters focus_test = 10;
+        OffsetTestParameters offset_test = 11;
+        DelayTestParameters delay_test = 12;
+        GhostingTestParameters ghosting_test = 13;
+    }
+}
+
+message EngravingParameters
+{
+    EngravingType engraving_type = 1;
+    EngravingMode engraving_mode = 2;
+
+    // 服务端固定目录中已有文件的 ID 或名称，不传文件内容或客户端绝对路径。
+    // 双光共用这一个文件；ID/名称解析规则在服务端配置。
+    optional string engraving_file_reference = 3;
+
+    optional double resolution_x_dpi = 4;
+    optional double resolution_y_dpi = 5;
+    optional double roller_diameter_mm = 6;
+    optional double roller_face_length_mm = 7;
+
+    // 同时表达光路数及激光选择，避免两个独立字段互相矛盾。
+    LaserSelection laser_selection = 8;
+
+    // X 为版辊轴向，Y 为圆周展开方向；原点、符号及边界暂不定义。
+    optional double start_x_mm = 9;
+    optional double start_y_mm = 10;
+    optional bool leap_enabled = 11;
+    optional bool seamless_enabled = 12;
+    EngravingStrategy strategy = 13;
+    optional double engraving_speed_m_per_s = 14;
+
+    // 保留曲线文件引用；归属主机、定位方式及格式待确认，不进行文件上传。
+    optional string mapping_curve_reference = 15;
+}
+
+message FocusTestParameters
+{
+    // 初始值是起点还是中心值待确认，Demo 只传递数值。
+    optional double initial_value_mm = 1;
+    optional double step_value_mm = 2;
+    optional uint32 test_count = 3;
+    optional double file_spacing_mm = 4;
+    TestArrangement arrangement = 5;
+}
+
+message OffsetTestParameters
+{
+    // 初始值单位未明确，名称暂不绑定单位或正负方向。
+    optional double initial_value = 1;
+    optional uint32 test_count = 2;
+    optional double step_value_mm = 3;
+    optional double file_spacing_mm = 4;
+    TestArrangement arrangement = 5;
+    // 不重复传光路数，使用 engraving.laser_selection，必须为 BOTH。
+}
+
+message DelayTestParameters
+{
+    // 表格标注 mm，但业务单位尚未确认，协议暂仅表达数字。
+    optional double initial_value = 1;
+    optional double step_value = 2;
+    optional uint32 test_count = 3;
+    optional double file_spacing_mm = 4;
+    TestArrangement arrangement = 5;
+    // 不重复传光路数，使用 engraving.laser_selection，必须为 BOTH。
+}
+
+// 空消息仍可通过 oneof 明确表示选择了拖影测试；当前不需要参数。
+message GhostingTestParameters
+{
+}
+
+message ProcessingSettings
+{
+    // 每次任务携带系统配置快照；示例值不是协议默认值。
+    optional bool add_noise = 1;
+    // 表格范围 0～50 为暂定；暂用 double，不提前限定为整数。
+    optional double noise_threshold = 2;
+    optional uint32 encoder_line_count = 3;
+    // 是否只允许整圈待确认，先用 double 保留小数表达能力。
+    optional double rotations_before_axis_coupling = 4;
+    optional uint32 leap_min_column_count = 5;
+    // “本地”暂指服务端；存储内容及目录待确认。
+    optional bool store_parsed_data_locally = 6;
+}
+
+message ParseTaskEvent
+{
+    // 必须与本次请求一致。
+    string task_id = 1;
+
+    oneof payload
+    {
+        ParseProgress progress = 2;
+        ParseResult result = 3;
+        ParseFailure failure = 4;
+    }
+}
+
+message ParseProgress
+{
+    // 0～100 的非递减整数；收到 100 并不等于成功，必须收到 result。
+    uint32 percent = 1;
+    string description = 2;
+}
+
+message ParseResult
+{
+    // 本 Demo 必须为 true，表示结果仅用于通信演示，不可用于真实设备。
+    bool is_simulated = 1;
+    string description = 2;
+
+    // 以下三种输出对应 Excel 第 40～43 行。
+    // Advance 单位为 mm/列；已知公式为 25.4 / resolution_x_dpi。
+    optional double advance_mm = 3;
+
+    // 单光/双光按本次任务二选一填充，不要求返回另一个模式的假设结果。
+    // 取整及 OFFSET 规则未明确，无法计算时不设置，不能用 0 冒充未知。
+    oneof column_count
+    {
+        uint64 single_laser_column_count = 4;
+        uint64 dual_laser_column_count = 5;
+    }
+
+    // 区间数量、列号起点、端点语义均待确认，暂保留多段表达能力。
+    // false 表示未知，true + 空列表表示已知无蛙跳区间。
+    bool leap_ranges_known = 6;
+    repeated LeapColumnRange leap_ranges = 7;
+}
+
+message LeapColumnRange
+{
+    optional uint64 start_column = 1;
+    optional uint64 end_column = 2;
+}
+
+message ParseFailure
+{
+    // 演示业务错误码：INVALID_PARAMETERS、FILE_NOT_FOUND、PARSE_FAILED。
+    // TLS/传输/服务异常使用 gRPC 状态，不通过此消息伪装成正常结果。
+    string code = 1;
+    string message = 2;
+}
+
+enum EngravingType
+{
+    ENGRAVING_TYPE_UNSPECIFIED = 0;
+    ENGRAVING_TYPE_DIRECT = 1;
+    ENGRAVING_TYPE_CERAMIC = 2;
+    ENGRAVING_TYPE_BLACK_RUBBER = 3;
+}
+
+enum EngravingMode
+{
+    ENGRAVING_MODE_UNSPECIFIED = 0;
+    ENGRAVING_MODE_PRODUCTION = 1;
+    ENGRAVING_MODE_SYSTEM_DEBUG = 2;
+}
+
+enum LaserSelection
+{
+    LASER_SELECTION_UNSPECIFIED = 0;
+    LASER_SELECTION_LASER_1 = 1;
+    LASER_SELECTION_LASER_2 = 2;
+    LASER_SELECTION_BOTH = 3;
+}
+
+enum EngravingStrategy
+{
+    ENGRAVING_STRATEGY_UNSPECIFIED = 0;
+    ENGRAVING_STRATEGY_STEP = 1;
+    ENGRAVING_STRATEGY_SPIRAL = 2;
+}
+
+enum TestArrangement
+{
+    TEST_ARRANGEMENT_UNSPECIFIED = 0;
+    TEST_ARRANGEMENT_HORIZONTAL = 1;
+    TEST_ARRANGEMENT_VERTICAL = 2;
+}

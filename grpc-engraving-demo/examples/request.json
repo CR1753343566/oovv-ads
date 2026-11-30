@@ -1,0 +1,31 @@
+{
+  "params": {
+    "engrave_type": "ENGRAVE_TYPE_DIRECT",
+    "engrave_mode": "ENGRAVE_MODE_PRODUCTION",
+    "image_name": "demo.mock.json",
+    "dpi_x": 1200,
+    "dpi_y": 1200,
+    "roller_diameter_mm": 150,
+    "roller_face_length_mm": 1000,
+    "laser_select": "LASER_SELECT_1",
+    "start": {"x_mm": 0, "y_mm": 0},
+    "leap_enabled": true,
+    "seamless": false,
+    "scan_mode": "SCAN_MODE_STEP",
+    "speed_rpm": 300,
+    "curve": {
+      "name": "demo-placeholder-not-real-curve",
+      "content": "REVNTyBjdXJ2ZSBwbGFjZWhvbGRlciAtIG5vdCBhIHJlYWwgY3VydmU=",
+      "sha256": "c14441fd53a5c3c690919677b327c44eb9197c309ec715540d67a17edd1fb697"
+    },
+    "config": {
+      "noise_enabled": false,
+      "noise_threshold": 0,
+      "encoder_lines": 9000,
+      "pre_coupling_turns": 3,
+      "leap_min_columns": 5,
+      "keep_parsed_data": false,
+      "noise_seed": "42"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+# Python 3.8+ 的 Demo 固定基线；生产部署前需重新评估维护版本。
+grpcio==1.70.0
+grpcio-tools==1.70.0
+protobuf==5.29.5
+cryptography==44.0.3

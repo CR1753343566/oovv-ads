@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+certs/
+certs-*/
+engraving_pb2.py
+engraving_pb2_grpc.py
+laser_process_pb2.py
+laser_process_pb2_grpc.py
+*.key
