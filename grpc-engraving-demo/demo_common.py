@@ -42,7 +42,7 @@ class BusinessError(Exception):
         self.field = field
 
     def status(self):
-        return pb.Status(code=self.code, message=str(self), field=self.field)
+        return pb.Status(code=self.code, message=str(self)[:512], field=self.field[:128])
 
 
 def ok_status():
@@ -72,11 +72,11 @@ def validate_job_id(job_id):
 
 def validate_reference(reference):
     if (
-        not reference.strip() or not reference.isascii() or ".." in reference
+        not reference.strip() or reference in (".", "..")
         or any(c in reference for c in ('/', '\\', ':', '\x00', '<', '>', '"', '|', '?', '*'))
         or reference.endswith((".", " ")) or any(ord(c) < 32 for c in reference)
     ):
-        raise BusinessError(pb.ERROR_CODE_PATH_ILLEGAL, "只接受固定目录中的 ASCII 直接文件名。", "params.image_name")
+        raise BusinessError(pb.ERROR_CODE_PATH_ILLEGAL, "只接受固定目录内的直接文件名。", "params.image_name")
 
 
 def _check_values(message, prefix):
@@ -102,11 +102,10 @@ def _require(message, names, prefix):
 
 def validate_params(params):
     _check_values(params, "params")
-    _require(params, ("start", "curve", "config", "leap_enabled", "seamless"), "params")
-    _require(params.config, ("noise_enabled", "noise_threshold", "keep_parsed_data"), "params.config")
+    _require(params, ("start", "curve", "config"), "params")
+    if params.laser_select == pb.LASER_SELECT_DUAL:
+        _require(params, ("offset_mm",), "params")
     validate_reference(params.image_name)
-    if params.HasField("image_name_laser2") and params.image_name_laser2 not in ("", params.image_name):
-        raise BusinessError(pb.ERROR_CODE_PARAMETER_CONFLICT, "本 Demo 双光共用一个文件。", "params.image_name_laser2")
     for name in ("dpi_x", "dpi_y", "roller_diameter_mm", "roller_face_length_mm", "speed_rpm"):
         if getattr(params, name) <= 0:
             raise BusinessError(pb.ERROR_CODE_INVALID_PARAMETER, "本 Demo 要求该值大于 0。", "params." + name)
@@ -158,39 +157,46 @@ def _uint32(value, name):
     return value
 
 
-def build_mock_result(params, document):
+def build_initial_result(params, document):
     try:
         dual = params.laser_select == pb.LASER_SELECT_DUAL
-        width = _uint32(document["image_width_px"], "image_width_px")
-        height = _uint32(document["image_height_px"], "image_height_px")
-        total = _uint32(document["dual_total_columns" if dual else "single_total_columns"], "total_columns")
-        result = pb.JobResult(
+        result = pb.InitialResult(
             advance_mm=25.4 / params.dpi_x,
-            image_width_px=width, image_height_px=height, total_columns=total,
-            line_speed_mps=math.pi * params.roller_diameter_mm * params.speed_rpm / 60 / 1000,
+            image_width_px=_uint32(document["image_width_px"], "image_width_px"),
+            image_height_px=_uint32(document["image_height_px"], "image_height_px"),
+            total_columns=_uint32(document["dual_total_columns" if dual else "single_total_columns"], "total_columns"),
+            line_speed_mps=math.pi * params.roller_diameter_mm * params.speed_rpm / 60000,
         )
+        if not result.total_columns or not result.image_width_px or not result.image_height_px:
+            raise ValueError("图像尺寸和总列数必须大于 0")
         if not math.isfinite(result.line_speed_mps):
             raise ValueError("换算后的线速度超出范围")
         if dual:
             result.columns_laser1 = _uint32(document["columns_laser1"], "columns_laser1")
             result.offset_columns = _uint32(document["offset_columns"], "offset_columns")
-        if params.leap_enabled:
-            ranges = document["leaps"]
-            if not isinstance(ranges, list):
-                raise ValueError("leaps 必须是数组")
-            last_end = -1
-            for item in ranges:
-                start = _uint32(item["start_col"], "start_col")
-                end = _uint32(item["end_col"], "end_col")
-                if start > end or start <= last_end or end >= total:
-                    raise ValueError("Demo 区间须按 0 起始含端点样例升序、不重叠且不超出总列数")
-                result.leaps.add(start_col=start, end_col=end)
-                last_end = end
-        if result.ByteSize() > MAX_MESSAGE_BYTES - 1024:
-            raise ValueError("模拟结果超过消息大小限制")
+            if result.columns_laser1 != result.image_width_px:
+                raise ValueError("共用文件时 columns_laser1 必须等于 image_width_px")
         return result
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
+        raise BusinessError(pb.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED, "启动参数构造失败：{}".format(error)) from error
+
+
+def mock_leap_items(document):
+    ranges = document.get("leaps")
+    if not isinstance(ranges, list):
+        raise BusinessError(pb.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED, "leaps 必须是数组。")
+    return ranges
+
+
+def build_mock_leap(item, last_end, total_columns):
+    try:
+        start = _uint32(item["start_col"], "start_col")
+        end = _uint32(item["end_col"], "end_col")
+        if start > end or start <= last_end or end >= total_columns:
+            raise ValueError("蛙跳须按 0 起始含端点列号升序、不重叠且不越界")
+        return pb.LeapRange(start_col=start, end_col=end)
     except (KeyError, TypeError, ValueError) as error:
-        raise BusinessError(pb.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED, "模拟结果构造失败：{}".format(error)) from error
+        raise BusinessError(pb.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED, "蛙跳数据无效：{}".format(error)) from error
 
 
 def load_pem(path):

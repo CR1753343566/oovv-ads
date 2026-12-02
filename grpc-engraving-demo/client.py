@@ -5,6 +5,8 @@ import asyncio
 import math
 from pathlib import Path
 import random
+import os
+import tempfile
 import sys
 import uuid
 
@@ -46,6 +48,8 @@ def make_request(path=None, mode=None, laser=None, file_reference=None, test_cou
             params.laser_select = pb.LASER_SELECT_DUAL
     if laser is not None:
         params.laser_select = {"1": pb.LASER_SELECT_1, "2": pb.LASER_SELECT_2, "both": pb.LASER_SELECT_DUAL}[laser]
+    if params.laser_select == pb.LASER_SELECT_DUAL and not params.HasField("offset_mm"):
+        params.offset_mm = 0  # 仅为 CLI 双光样例提供明确的演示值，不推导真实工艺 OFFSET。
     if file_reference is not None:
         params.image_name = file_reference
     if test_count is not None:
@@ -74,30 +78,54 @@ class SnapshotTracker:
             raise ProtocolError("响应 job_id 不匹配。")
         if snapshot.state not in pb.JobState.values() or snapshot.state == pb.JOB_STATE_UNSPECIFIED:
             raise ProtocolError("无效的作业状态。")
-        if snapshot.progress_percent > 100 or snapshot.revision == 0:
+        if (snapshot.HasField("progress_percent") and snapshot.progress_percent > 100) or snapshot.revision == 0:
             raise ProtocolError("进度或快照版本无效。")
         if (snapshot.state == pb.JOB_STATE_FAILED) != snapshot.HasField("job_error"):
             raise ProtocolError("job_error 与状态不匹配。")
         if snapshot.HasField("job_error") and snapshot.job_error.code == pb.ERROR_CODE_OK:
             raise ProtocolError("失败作业携带了 OK 错误码。")
-        if (snapshot.state == pb.JOB_STATE_SUCCEEDED) != snapshot.HasField("result"):
-            raise ProtocolError("result 与状态不匹配。")
-        if snapshot.HasField("result"):
-            result = snapshot.result
-            if not math.isfinite(result.advance_mm) or result.advance_mm <= 0:
-                raise ProtocolError("结果 Advance 非有限正数。")
-            if not math.isfinite(result.line_speed_mps) or result.line_speed_mps < 0:
-                raise ProtocolError("结果线速度无效。")
+        has_initial = snapshot.HasField("initial_result")
+        if snapshot.state in (pb.JOB_STATE_READY, pb.JOB_STATE_SUCCEEDED) and not has_initial:
+            raise ProtocolError("就绪或成功状态缺少启动参数。")
+        if snapshot.state in (pb.JOB_STATE_QUEUED, pb.JOB_STATE_RUNNING) and has_initial:
+            raise ProtocolError("启动参数与初始解析状态不一致。")
+        if has_initial:
+            initial = snapshot.initial_result
+            if not initial.total_columns or not math.isfinite(initial.advance_mm) or initial.advance_mm <= 0:
+                raise ProtocolError("启动参数的总列数或 Advance 无效。")
+            if not math.isfinite(initial.line_speed_mps) or initial.line_speed_mps < 0:
+                raise ProtocolError("启动参数线速度无效。")
+        if (snapshot.leaps or snapshot.HasField("parsed_through_col")) and not has_initial:
+            raise ProtocolError("蛙跳/解析位置缺少对应启动参数。")
+        if snapshot.HasField("parsed_through_col") and snapshot.parsed_through_col >= snapshot.initial_result.total_columns:
+            raise ProtocolError("已解析列号超出总列数。")
+        last_end = -1
+        for leap in snapshot.leaps:
+            if leap.start_col > leap.end_col or leap.start_col <= last_end or leap.end_col >= snapshot.initial_result.total_columns:
+                raise ProtocolError("累计蛙跳未升序、重叠或越界。")
+            if snapshot.HasField("parsed_through_col") and leap.end_col > snapshot.parsed_through_col:
+                raise ProtocolError("蛙跳超过已确认解析位置。")
+            last_end = leap.end_col
         previous = self.previous
         if previous is not None:
-            if snapshot.revision < previous.revision or snapshot.progress_percent < previous.progress_percent:
-                raise ProtocolError("快照版本或进度倒退。")
+            if snapshot.revision < previous.revision:
+                raise ProtocolError("快照版本倒退。")
             if snapshot.revision == previous.revision and snapshot != previous:
                 raise ProtocolError("同一版本的快照内容发生变化。")
-            if previous.state in TERMINAL_STATES and snapshot.state != previous.state:
-                raise ProtocolError("终态发生变化。")
-            if previous.state == pb.JOB_STATE_RUNNING and snapshot.state == pb.JOB_STATE_QUEUED:
-                raise ProtocolError("作业状态从 RUNNING 倒退到 QUEUED。")
+            if previous.state in TERMINAL_STATES and snapshot != previous:
+                raise ProtocolError("终态内容发生变化。")
+            ranks = {pb.JOB_STATE_QUEUED: 0, pb.JOB_STATE_RUNNING: 1, pb.JOB_STATE_READY: 2}
+            if snapshot.state in ranks and previous.state in ranks and ranks[snapshot.state] < ranks[previous.state]:
+                raise ProtocolError("作业状态倒退。")
+            if previous.HasField("initial_result") and (not has_initial or snapshot.initial_result != previous.initial_result):
+                raise ProtocolError("已发布的启动参数发生变化。")
+            if len(snapshot.leaps) < len(previous.leaps) or list(snapshot.leaps[:len(previous.leaps)]) != list(previous.leaps):
+                raise ProtocolError("累计蛙跳旧前缀被修改或删除。")
+            if previous.HasField("parsed_through_col"):
+                if not snapshot.HasField("parsed_through_col") or snapshot.parsed_through_col < previous.parsed_through_col:
+                    raise ProtocolError("已确认解析位置被撤回或倒退。")
+                if any(leap.start_col <= previous.parsed_through_col for leap in snapshot.leaps[len(previous.leaps):]):
+                    raise ProtocolError("在已确认解析范围内补插了蛙跳。")
         self.previous = clone(snapshot)
         return snapshot
 
@@ -114,14 +142,19 @@ def open_channel(cert_dir, target, ca_cert=None, without_client_certificate=Fals
 
 
 def display_snapshot(kind, snapshot):
-    print("[{}] {}  {:3d}%  revision={}".format(
-        kind, pb.JobState.Name(snapshot.state), snapshot.progress_percent, snapshot.revision
+    progress = "{}%".format(snapshot.progress_percent) if snapshot.HasField("progress_percent") else "未提供"
+    through = str(snapshot.parsed_through_col) if snapshot.HasField("parsed_through_col") else "未提供"
+    print("[{}] {}  进度={}  revision={}  已解析列={}".format(
+        kind, pb.JobState.Name(snapshot.state), progress, snapshot.revision, through
     ), flush=True)
+    if snapshot.HasField("initial_result"):
+        print("启动参数：{}".format(message_json(snapshot.initial_result)), flush=True)
+    print("蛙跳累计全量：{}".format([(item.start_col, item.end_col) for item in snapshot.leaps]), flush=True)
 
 
 async def watch_once(stub, job_id, tracker, idle_timeout=30, notify=display_snapshot):
     # 没有总 deadline；每次 read 的超时只是“没有任何业务消息”的静默检测。
-    call = stub.WatchJob(pb.GetJobRequest(job_id=job_id))
+    call = stub.WatchJob(pb.WatchJobRequest(job_id=job_id))
     first = True
     terminal = None
     try:
@@ -176,7 +209,7 @@ async def monitor_job(stub, job_id, unary_timeout=5, idle_timeout=30, reconnect_
 def show_terminal(snapshot):
     if snapshot.state == pb.JOB_STATE_SUCCEEDED:
         print("\n=== Demo 人工模拟结果，不可用于真实 PLC / 激光控制 ===")
-        print(message_json(snapshot.result))
+        print(message_json(snapshot))
         return 0
     if snapshot.state == pb.JOB_STATE_FAILED:
         print("作业失败：{}".format(message_json(snapshot.job_error)), file=sys.stderr)
@@ -187,16 +220,65 @@ def show_terminal(snapshot):
     return 0
 
 
+def save_terminal(snapshot, directory):
+    validate_job_id(snapshot.job_id)
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / (snapshot.job_id + ".json")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=str(directory), delete=False) as output:
+            temporary = output.name
+            output.write(message_json(snapshot) + "\n")
+        os.replace(temporary, str(target))
+    finally:
+        if temporary is not None and os.path.exists(temporary):
+            os.unlink(temporary)
+    print("终态完整快照已保存：{}；这不是 PLC 接收确认。".format(target), flush=True)
+
+
+async def preserve_previous_terminal(stub, new_job_id, result_dir, timeout):
+    previous = await stub.GetCurrentJob(pb.GetCurrentJobRequest(), timeout=timeout)
+    try:
+        require_ok(previous)
+    except BusinessError as error:
+        if error.code == pb.ERROR_CODE_JOB_NOT_FOUND:
+            return
+        raise
+    validate_job_id(previous.job_id)
+    SnapshotTracker(previous.job_id).accept(previous)
+    if previous.job_id != new_job_id and previous.state in TERMINAL_STATES:
+        save_terminal(previous, result_dir)
+
+
 async def run(args):
-    print("仅限通信 Demo，无真实设备连接。当前协议速度字段为 speed_rpm，业务单位仍待统一。")
+    print("协议 1.2；仅限通信 Demo，不连接 PLC、不控制真实设备。速度单位 r/min。")
+
+    def finish(snapshot):
+        if snapshot.state in TERMINAL_STATES:
+            save_terminal(snapshot, args.result_dir)
+        return show_terminal(snapshot)
+
     async with open_channel(args.cert_dir, args.target, args.ca_cert, args.without_client_certificate) as channel:
         stub = rpc.LaserProcessStub(channel)
+        info = await stub.GetServerInfo(pb.GetServerInfoRequest(), timeout=args.timeout)
+        if info.api_version != "1.2":
+            raise ProtocolError("服务端接口版本为 {!r}，客户端要求 '1.2'。".format(info.api_version))
         if args.action == "info":
-            print(message_json(await stub.GetServerInfo(pb.GetServerInfoRequest(), timeout=args.timeout)))
+            print(message_json(info))
             return 0
+        if args.action == "current":
+            snapshot = await stub.GetCurrentJob(pb.GetCurrentJobRequest(), timeout=args.timeout)
+            require_ok(snapshot)
+            validate_job_id(snapshot.job_id)
+            SnapshotTracker(snapshot.job_id).accept(snapshot)
+            print(message_json(snapshot))
+            print("仅找回当前记录；继续下发前须核对本地记录及 PLC 接收位置。")
+            return finish(snapshot)
         if args.action == "submit":
             request = make_request(args.request, args.mode, args.laser, args.file_reference, args.test_count, args.job_id)
             job_id = request.job_id
+            await preserve_previous_terminal(stub, job_id, args.result_dir, args.timeout)
             print("job_id={}；保留该 ID 可在其他终端查询/订阅/取消。".format(job_id), flush=True)
             try:
                 reply = await stub.SubmitJob(request, timeout=args.timeout)
@@ -208,7 +290,7 @@ async def run(args):
                 snapshot = await stub.GetJob(pb.GetJobRequest(job_id=job_id), timeout=args.timeout)
                 SnapshotTracker(job_id).accept(snapshot)
                 if snapshot.state in TERMINAL_STATES:
-                    return show_terminal(snapshot)
+                    return finish(snapshot)
             print("已确认作业存在，开始 WatchJob。", flush=True)
         else:
             job_id = args.job_id
@@ -217,7 +299,7 @@ async def run(args):
             snapshot = await stub.GetJob(pb.GetJobRequest(job_id=job_id), timeout=args.timeout)
             SnapshotTracker(job_id).accept(snapshot)
             print(message_json(snapshot))
-            return show_terminal(snapshot)
+            return finish(snapshot)
         if args.action == "cancel":
             reply = await stub.CancelJob(pb.CancelJobRequest(job_id=job_id), timeout=args.timeout)
             require_ok(reply)
@@ -226,13 +308,14 @@ async def run(args):
         snapshot = await monitor_job(
             stub, job_id, args.timeout, args.idle_timeout, args.reconnect_attempts
         )
-        return show_terminal(snapshot)
+        return finish(snapshot)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--action", choices=("submit", "watch", "get", "cancel", "info"), default="submit")
-    parser.add_argument("--job-id", help="非 submit/info 操作必填；submit 可指定以验证幂等")
+    parser.add_argument("--action", choices=("submit", "watch", "get", "current", "cancel", "info"), default="submit")
+    parser.add_argument("--result-dir", type=Path, default=BASE_DIR / "client_results", help="终态完整快照保存目录")
+    parser.add_argument("--job-id", help="watch/get/cancel 必填；submit 可指定以验证幂等")
     parser.add_argument("--target", default="localhost:50051")
     parser.add_argument("--cert-dir", type=Path, default=BASE_DIR / "certs")
     parser.add_argument("--ca-cert", type=Path)
@@ -246,7 +329,7 @@ def main():
     parser.add_argument("--idle-timeout", type=float, default=30, help="WatchJob 连续无消息的容忍秒数")
     parser.add_argument("--reconnect-attempts", type=int, default=5)
     args = parser.parse_args()
-    if args.action not in ("submit", "info") and not args.job_id:
+    if args.action in ("watch", "get", "cancel") and not args.job_id:
         parser.error("该操作需要 --job-id。")
     if any(not math.isfinite(v) or v <= 0 for v in (args.timeout, args.idle_timeout)):
         parser.error("timeout 和 idle-timeout 必须为有限正数。")

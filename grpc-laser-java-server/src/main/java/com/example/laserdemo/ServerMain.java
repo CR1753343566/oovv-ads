@@ -129,8 +129,8 @@ public final class ServerMain {
                 Paths.get(options.getOrDefault("--cert-dir", "certs")),
                 Paths.get(options.getOrDefault("--data-dir", "server_files")), Math.round(seconds * 1000), 10_000, 500);
             Runtime.getRuntime().addShutdownHook(new Thread(running::close, "laser-demo-shutdown"));
-            System.out.println("Java mTLS 服务已启动，端口 " + running.port() + "；WatchJob 主通道；仅模拟，无真实设备。");
-            System.out.println("速度仍按当前协议 speed_rpm；Ctrl+C 停止服务，内存作业不持久化。");
+            System.out.println("Java mTLS 服务已启动，端口 " + running.port() + "；协议 1.2；累计全量快照；仅模拟，无真实设备。");
+            System.out.println("速度仍按当前协议 speed_rpm；Ctrl+C 停止服务，仅保留当前一条记录，重启不保留。");
             try { running.server.awaitTermination(); }
             finally { running.close(); }
         } catch (Exception error) {

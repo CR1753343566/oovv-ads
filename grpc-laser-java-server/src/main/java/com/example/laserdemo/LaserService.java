@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** 五个 RPC 共享同一个作业注册表；流本身不启动或停止作业。 */
+/** 六个 RPC 共享同一个作业注册表；流本身不启动或停止作业。 */
 public final class LaserService extends LaserProcessGrpc.LaserProcessImplBase {
     private static final Logger LOG = Logger.getLogger(LaserService.class.getName());
     private final JobManager jobs;
@@ -42,8 +42,8 @@ public final class LaserService extends LaserProcessGrpc.LaserProcessImplBase {
 
     @Override
     public void getServerInfo(GetServerInfoRequest request, StreamObserver<GetServerInfoReply> observer) {
-        respond(observer, () -> GetServerInfoReply.newBuilder().setServerVersion("java-demo/0.2-simulation-only")
-            .setApiVersion("laser.v1").setMaxMessageBytes(Validation.MAX_MESSAGE_BYTES)
+        respond(observer, () -> GetServerInfoReply.newBuilder().setServerVersion("java-demo/1.2-simulation-only")
+            .setApiVersion("1.2").setMaxMessageBytes(Validation.MAX_MESSAGE_BYTES)
             .addSupportedImageFormats("laser-process-mock-v1 (NOT a real image format)").build());
     }
 
@@ -71,6 +71,16 @@ public final class LaserService extends LaserProcessGrpc.LaserProcessImplBase {
     }
 
     @Override
+    public void getCurrentJob(GetCurrentJobRequest request, StreamObserver<GetJobReply> observer) {
+        respond(observer, () -> {
+            try { return jobs.getCurrent(); }
+            catch (BusinessException error) {
+                return GetJobReply.newBuilder().setStatus(error.toStatus()).build();
+            }
+        });
+    }
+
+    @Override
     public void cancelJob(CancelJobRequest request, StreamObserver<CancelJobReply> observer) {
         respond(observer, () -> {
             try {
@@ -83,7 +93,7 @@ public final class LaserService extends LaserProcessGrpc.LaserProcessImplBase {
     }
 
     @Override
-    public void watchJob(GetJobRequest request, StreamObserver<WatchJobEvent> response) {
+    public void watchJob(WatchJobRequest request, StreamObserver<WatchJobEvent> response) {
         ServerCallStreamObserver<WatchJobEvent> observer = (ServerCallStreamObserver<WatchJobEvent>) response;
         WatchSubscription subscription = new WatchSubscription(observer, scheduler, heartbeatMillis, progressMillis);
         try {

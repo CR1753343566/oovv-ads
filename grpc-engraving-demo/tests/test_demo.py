@@ -1,15 +1,16 @@
 """新版 RPC、真实 mTLS、订阅定时器、断流恢复和客户端快照校验测试。"""
 
 import asyncio
+import json
 from pathlib import Path
 import tempfile
 import unittest
 import uuid
 
-from client import ProtocolError, SnapshotTracker, StreamInterrupted, make_request, monitor_job, open_channel, watch_once
-from demo_common import BASE_DIR, BusinessError, TERMINAL_STATES, grpc, ok_status, pb, rpc
+from client import ProtocolError, SnapshotTracker, StreamInterrupted, make_request, monitor_job, open_channel, watch_once, save_terminal, run, preserve_previous_terminal
+from demo_common import BASE_DIR, BusinessError, TERMINAL_STATES, clone, grpc, ok_status, pb, rpc, build_initial_result, read_mock_document
 from generate_certs import create_certificates
-from job_manager import JobManager
+from job_manager import JobManager, Job
 from server import LaserService, create_server
 
 
@@ -110,25 +111,34 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_info(self):
         info = await self.stub.GetServerInfo(pb.GetServerInfoRequest(), timeout=2)
         self.assertIn("simulation-only", info.server_version)
-        self.assertEqual(info.api_version, "laser.v1")
+        self.assertEqual(info.api_version, "1.2")
 
     async def test_submit_watch_result(self):
+        self.manager.step_delay = 0.25
         request = await self.submit()
-        events = [event async for event in self.stub.WatchJob(pb.GetJobRequest(job_id=request.job_id), timeout=3)]
+        events = [event async for event in self.stub.WatchJob(pb.WatchJobRequest(job_id=request.job_id), timeout=3)]
         self.assertEqual(events[0].event_type, pb.WATCH_JOB_EVENT_TYPE_SNAPSHOT)
         self.assertEqual(events[-1].snapshot.state, pb.JOB_STATE_SUCCEEDED)
         versions = [event.snapshot.revision for event in events]
         self.assertEqual(versions, sorted(versions))
-        result = events[-1].snapshot.result
+        result = events[-1].snapshot.initial_result
         self.assertAlmostEqual(result.advance_mm, 25.4 / 1200)
         self.assertEqual(result.total_columns, 12000)
-        self.assertEqual(len(result.leaps), 2)
+        self.assertEqual(len(events[-1].snapshot.leaps), 2)
+        ready = [event.snapshot for event in events if event.snapshot.state == pb.JOB_STATE_READY]
+        self.assertTrue(ready)
+        self.assertTrue(any(len(item.leaps) == 1 for item in ready))
+        self.assertTrue(any(len(item.leaps) == 2 for item in ready))
+        tracker = SnapshotTracker(request.job_id)
+        for event in events:
+            tracker.accept(event.snapshot)
+        self.assertTrue(all(item.initial_result == result for item in ready))
 
     async def test_debug_modes_and_dual(self):
         for mode in ("focus", "offset", "delay", "smear"):
             with self.subTest(mode=mode):
                 request = await self.submit(make_request(mode=mode))
-                result = (await self.finish(request)).result
+                result = (await self.finish(request)).initial_result
                 self.assertEqual(result.total_columns, 12320 if mode in ("offset", "delay") else 12000)
 
     async def test_false_and_zero(self):
@@ -136,10 +146,11 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         request.params.leap_enabled = False
         request.params.config.noise_threshold = 0
         await self.submit(request)
-        result = (await self.finish(request)).result
+        result = await self.finish(request)
         self.assertEqual(len(result.leaps), 0)
 
     async def test_idempotency_before_busy(self):
+        self.manager.step_delay = 0.25
         request = await self.submit()
         duplicate = await self.stub.SubmitJob(request, timeout=1)
         self.assertEqual(duplicate.status.code, pb.ERROR_CODE_OK)
@@ -147,16 +158,18 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(other.status.code, pb.ERROR_CODE_SERVER_BUSY)
         changed = make_request(job_id=request.job_id, laser="2")
         conflict = await self.stub.SubmitJob(changed, timeout=1)
-        self.assertEqual(conflict.status.code, pb.ERROR_CODE_JOB_ID_CONFLICT)
+        self.assertEqual(conflict.status.code, pb.ERROR_CODE_OK)
+        empty = await self.stub.SubmitJob(pb.SubmitJobRequest(job_id=request.job_id), timeout=1)
+        self.assertEqual(empty.status.code, pb.ERROR_CODE_OK)
         await self.finish(request)
-        self.assertEqual(len(self.manager.jobs), 1)
+        self.assertEqual((await self.manager.get_current()).job_id, request.job_id)
         duplicate = await self.stub.SubmitJob(request, timeout=1)
         self.assertEqual(duplicate.state, pb.JOB_STATE_SUCCEEDED)
 
     async def test_missing_and_invalid_inputs(self):
         mutations = [
             (lambda p: p.ClearField("config"), pb.ERROR_CODE_MISSING_FIELD),
-            (lambda p: p.ClearField("leap_enabled"), pb.ERROR_CODE_MISSING_FIELD),
+            (lambda p: p.ClearField("start"), pb.ERROR_CODE_MISSING_FIELD),
             (lambda p: setattr(p, "laser_select", 999), pb.ERROR_CODE_UNSPECIFIED_ENUM),
             (lambda p: setattr(p, "speed_rpm", float("nan")), pb.ERROR_CODE_INVALID_PARAMETER),
             (lambda p: setattr(p, "image_name", "../private"), pb.ERROR_CODE_PATH_ILLEGAL),
@@ -168,7 +181,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 mutation(request.params)
                 reply = await self.stub.SubmitJob(request, timeout=1)
                 self.assertEqual(reply.status.code, code)
-        self.assertEqual(len(self.manager.jobs), 0)
+        self.assertIsNone(self.manager.current)
 
     async def test_test_count_and_laser_constraints(self):
         for request in (make_request(mode="focus", test_count=2), make_request(mode="offset", laser="1")):
@@ -186,20 +199,20 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_watch_finished_job_single_snapshot(self):
         request = await self.submit()
         await self.finish(request)
-        events = [event async for event in self.stub.WatchJob(pb.GetJobRequest(job_id=request.job_id), timeout=2)]
+        events = [event async for event in self.stub.WatchJob(pb.WatchJobRequest(job_id=request.job_id), timeout=2)]
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].event_type, pb.WATCH_JOB_EVENT_TYPE_SNAPSHOT)
         self.assertEqual(events[0].snapshot.state, pb.JOB_STATE_SUCCEEDED)
 
     async def test_missing_job_watch_snapshot_then_eof(self):
-        events = [event async for event in self.stub.WatchJob(pb.GetJobRequest(job_id=str(uuid.uuid4())), timeout=2)]
+        events = [event async for event in self.stub.WatchJob(pb.WatchJobRequest(job_id=str(uuid.uuid4())), timeout=2)]
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].snapshot.status.code, pb.ERROR_CODE_JOB_NOT_FOUND)
         self.assertEqual(events[0].snapshot.revision, 0)
 
     async def test_cancel_watch_does_not_cancel_job(self):
         request = await self.submit()
-        call = self.stub.WatchJob(pb.GetJobRequest(job_id=request.job_id))
+        call = self.stub.WatchJob(pb.WatchJobRequest(job_id=request.job_id))
         await call.read()
         call.cancel()
         self.assertEqual((await self.poll_terminal(request)).state, pb.JOB_STATE_SUCCEEDED)
@@ -214,7 +227,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_multiple_subscribers_and_unary_not_starved(self):
         request = await self.submit()
-        calls = [self.stub.WatchJob(pb.GetJobRequest(job_id=request.job_id)) for _ in range(6)]
+        calls = [self.stub.WatchJob(pb.WatchJobRequest(job_id=request.job_id)) for _ in range(6)]
         for call in calls:
             await call.read()
         reply = await self.stub.GetJob(pb.GetJobRequest(job_id=request.job_id), timeout=1)
@@ -227,7 +240,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         _, _, target = await self.start_server(step_delay=0.25)
         stub = rpc.LaserProcessStub(self.channel_for(target))
         request = await self.submit(stub=stub)
-        call = stub.WatchJob(pb.GetJobRequest(job_id=request.job_id))
+        call = stub.WatchJob(pb.WatchJobRequest(job_id=request.job_id))
         try:
             for _ in range(5):
                 event = await asyncio.wait_for(call.read(), 1)
@@ -249,7 +262,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.state, pb.JOB_STATE_SUCCEEDED)
         self.assertGreaterEqual(FaultService.get_calls, 1)
         self.assertEqual(FaultService.submit_calls, 1)
-        self.assertEqual(len(manager.jobs), 1)
+        self.assertEqual((await manager.get_current()).job_id, request.job_id)
 
     async def test_idle_timeout_uses_getjob(self):
         _, _, target = await self.start_server(step_delay=0.04, heartbeat_interval=0.2)
@@ -278,19 +291,111 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(grpc.aio.AioRpcError):
             await stub.GetServerInfo(pb.GetServerInfoRequest(), timeout=1)
 
+    async def test_current_and_record_replacement(self):
+        empty = await self.stub.GetCurrentJob(pb.GetCurrentJobRequest(), timeout=1)
+        self.assertEqual(empty.status.code, pb.ERROR_CODE_JOB_NOT_FOUND)
+        request = await self.submit()
+        current = await self.stub.GetCurrentJob(pb.GetCurrentJobRequest(), timeout=1)
+        self.assertEqual(current.job_id, request.job_id)
+        await self.finish(request)
+        invalid = make_request()
+        invalid.params.ClearField("curve")
+        reply = await self.stub.SubmitJob(invalid, timeout=1)
+        self.assertEqual(reply.status.code, pb.ERROR_CODE_MISSING_FIELD)
+        self.assertEqual((await self.manager.get_current()).job_id, request.job_id)
+        newer = await self.submit()
+        old = await self.stub.GetJob(pb.GetJobRequest(job_id=request.job_id), timeout=1)
+        self.assertEqual(old.status.code, pb.ERROR_CODE_JOB_NOT_FOUND)
+        self.assertEqual((await self.manager.get_current()).job_id, newer.job_id)
+
+    async def test_optional_defaults_and_dual_offset_presence(self):
+        request = make_request()
+        request.params.ClearField("leap_enabled")
+        request.params.ClearField("seamless")
+        for name in ("noise_enabled", "noise_threshold", "keep_parsed_data"):
+            request.params.config.ClearField(name)
+        await self.submit(request)
+        self.assertEqual(len((await self.finish(request)).leaps), 0)
+        request = make_request(laser="both")
+        request.params.ClearField("offset_mm")
+        reply = await self.stub.SubmitJob(request, timeout=1)
+        self.assertEqual(reply.status.code, pb.ERROR_CODE_MISSING_FIELD)
+
+    async def test_ready_then_failure_preserves_prefix(self):
+        document = json.loads((self.files / "demo.mock.json").read_text(encoding="utf-8"))
+        document["leaps"][1]["start_col"] = 100
+        name = "bad-prefix-" + str(uuid.uuid4()) + ".json"
+        (self.files / name).write_text(json.dumps(document), encoding="utf-8")
+        request = await self.submit(make_request(file_reference=name))
+        final = await self.finish(request)
+        self.assertEqual(final.state, pb.JOB_STATE_FAILED)
+        self.assertTrue(final.HasField("initial_result"))
+        self.assertEqual(len(final.leaps), 1)
+        self.assertEqual(final.leaps[0].end_col, 140)
+
+    async def test_cancel_after_first_leap_preserves_prefix(self):
+        self.manager.step_delay = 0.25
+        request = await self.submit()
+        call = self.stub.WatchJob(pb.WatchJobRequest(job_id=request.job_id))
+        try:
+            async for event in call:
+                if event.snapshot.leaps:
+                    before = clone(event.snapshot)
+                    await self.stub.CancelJob(pb.CancelJobRequest(job_id=request.job_id), timeout=1)
+                    break
+        finally:
+            call.cancel()
+        final = await self.finish(request)
+        self.assertEqual(final.state, pb.JOB_STATE_CANCELED)
+        self.assertEqual(final.initial_result, before.initial_result)
+        self.assertEqual(list(final.leaps[:len(before.leaps)]), list(before.leaps))
+
+    async def test_unicode_filename(self):
+        name = "雕刻样例-" + str(uuid.uuid4()) + ".json"
+        (self.files / name).write_bytes((self.files / "demo.mock.json").read_bytes())
+        request = await self.submit(make_request(file_reference=name))
+        self.assertEqual((await self.finish(request)).state, pb.JOB_STATE_SUCCEEDED)
+
+    async def test_previous_terminal_saved_before_new_submission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            await preserve_previous_terminal(self.stub, str(uuid.uuid4()), directory, 1)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            request = await self.submit()
+            final = await self.finish(request)
+            await preserve_previous_terminal(self.stub, str(uuid.uuid4()), directory, 1)
+            saved = json.loads((Path(directory) / (request.job_id + ".json")).read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["leaps"]), len(final.leaps))
+
+    async def test_version_mismatch_refuses_client_submit(self):
+        class WrongVersion(LaserService):
+            submits = 0
+
+            async def GetServerInfo(self, request, context):
+                return pb.GetServerInfoReply(api_version="old")
+
+            async def SubmitJob(self, request, context):
+                type(self).submits += 1
+                return await super().SubmitJob(request, context)
+
+        from argparse import Namespace
+        _, _, target = await self.start_server(service_factory=WrongVersion)
+        args = Namespace(cert_dir=self.certs, target=target, ca_cert=None,
+                         without_client_certificate=False, timeout=1, action="submit")
+        with self.assertRaises(ProtocolError):
+            await run(args)
+        self.assertEqual(WrongVersion.submits, 0)
+
 
 class SchedulingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.manager = JobManager(BASE_DIR / "server_files")
         self.request = make_request()
-        await self.manager.submit(self.request)
-        self.job = self.manager.jobs[self.request.job_id]
-        # 停在固定快照，手动模拟业务变化，使测试不依赖文件读取/阶段耗时。
-        self.job.task.cancel()
-        await asyncio.gather(self.job.task, return_exceptions=True)
+        # 不启动后台解析，手动推进快照以隔离定时器测试。
+        self.job = Job(self.request)
+        self.manager.current = self.job
         await self.manager._update(self.job, state=pb.JOB_STATE_RUNNING, progress=20)
         self.service = LaserService(self.manager, heartbeat_interval=1, progress_interval=0.08)
-        self.stream = self.service.WatchJob(pb.GetJobRequest(job_id=self.request.job_id), None)
+        self.stream = self.service.WatchJob(pb.WatchJobRequest(job_id=self.request.job_id), None)
         await self.stream.__anext__()
 
     async def asyncTearDown(self):
@@ -325,13 +430,50 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
         after = await self.manager.get(self.request.job_id)
         self.assertEqual(before.revision, after.revision)
 
-    async def test_registry_capacity_keeps_idempotency(self):
+    async def test_terminal_record_replaced_and_old_subscription_released(self):
         await self.manager._update(self.job, state=pb.JOB_STATE_CANCELED)
-        self.manager.max_jobs = 1
-        self.assertEqual((await self.manager.submit(self.request)).job_id, self.request.job_id)
+        replacement = make_request()
+        await self.manager.submit(replacement)
+        event = await asyncio.wait_for(self.stream.__anext__(), 0.05)
+        self.assertEqual(event.snapshot.job_id, self.request.job_id)
+        self.assertEqual(event.snapshot.state, pb.JOB_STATE_CANCELED)
+        with self.assertRaises(StopAsyncIteration):
+            await self.stream.__anext__()
+        self.assertEqual(self.manager.watcher_count, 0)
+        with self.assertRaises(BusinessError):
+            await self.manager.get(self.request.job_id)
+
+    async def test_latest_full_snapshot_keeps_prefix_and_terminal(self):
+        initial = build_initial_result(self.request.params, read_mock_document(
+            BASE_DIR / "server_files", "demo.mock.json"))
+        await self.manager._update(self.job, state=pb.JOB_STATE_READY, initial=initial)
+        await self.manager._update(self.job, leap=pb.LeapRange(start_col=100, end_col=140), through=140)
+        await self.manager._update(self.job, leap=pb.LeapRange(start_col=800, end_col=920), through=920)
+        await self.manager._update(self.job, state=pb.JOB_STATE_SUCCEEDED, through=11999)
+        event = await asyncio.wait_for(self.stream.__anext__(), 0.05)
+        self.assertEqual(event.snapshot.state, pb.JOB_STATE_SUCCEEDED)
+        self.assertEqual(len(event.snapshot.leaps), 2)
+
+    async def test_snapshot_capacity_preserves_last_published_prefix(self):
+        initial = build_initial_result(self.request.params, read_mock_document(
+            BASE_DIR / "server_files", "demo.mock.json"))
+        await self.manager._update(self.job, state=pb.JOB_STATE_READY, initial=initial)
+        await self.manager._update(self.job, leap=pb.LeapRange(start_col=100, end_col=140), through=140)
+        before = await self.manager.get(self.request.job_id)
+        self.manager.max_snapshot_bytes = before.ByteSize()
         with self.assertRaises(BusinessError) as caught:
-            await self.manager.submit(make_request())
-        self.assertEqual(caught.exception.code, pb.ERROR_CODE_SERVER_BUSY)
+            await self.manager._update(self.job, leap=pb.LeapRange(start_col=800, end_col=920), through=920)
+        await self.manager._update(self.job, state=pb.JOB_STATE_FAILED, error=caught.exception.status())
+        after = await self.manager.get(self.request.job_id)
+        self.assertEqual(after.job_error.code, pb.ERROR_CODE_INTERNAL)
+        self.assertEqual(list(after.leaps), list(before.leaps))
+        self.assertEqual(after.initial_result, before.initial_result)
+        self.assertEqual(after.parsed_through_col, before.parsed_through_col)
+
+    async def test_cancel_wins_success_race(self):
+        await self.manager.cancel_job(self.request.job_id)
+        await self.manager._update(self.job, state=pb.JOB_STATE_SUCCEEDED, progress=100)
+        self.assertEqual((await self.manager.get_current()).state, pb.JOB_STATE_CANCELED)
 
 
 class SnapshotValidationTests(unittest.TestCase):
@@ -360,11 +502,56 @@ class SnapshotValidationTests(unittest.TestCase):
             with self.subTest(values=values), self.assertRaises(ProtocolError):
                 self.tracker.accept(self.snapshot(**values))
 
-    def test_revision_or_progress_regression(self):
+    def test_revision_regression(self):
         self.tracker.accept(self.snapshot(revision=3, progress_percent=50))
-        for values in ({"revision": 2, "progress_percent": 50}, {"revision": 4, "progress_percent": 40}):
-            with self.subTest(values=values), self.assertRaises(ProtocolError):
-                self.tracker.accept(self.snapshot(**values))
+        with self.assertRaises(ProtocolError):
+            self.tracker.accept(self.snapshot(revision=2, progress_percent=50))
+
+    def test_optional_progress_and_watermark_may_be_absent_even_on_success(self):
+        snapshot = self.ready(state=pb.JOB_STATE_SUCCEEDED)
+        self.tracker.accept(snapshot)
+
+    def ready(self, **kwargs):
+        values = dict(state=pb.JOB_STATE_READY, initial_result=pb.InitialResult(
+            advance_mm=0.1, total_columns=1000, image_width_px=1000, image_height_px=500,
+            line_speed_mps=1), leaps=[pb.LeapRange(start_col=10, end_col=20)])
+        values.update(kwargs)
+        return self.snapshot(**values)
+
+    def test_prefix_initial_and_watermark_are_immutable(self):
+        first = self.ready(parsed_through_col=30)
+        self.tracker.accept(first)
+        for mutate in (
+            lambda s: s.ClearField("leaps"),
+            lambda s: setattr(s.leaps[0], "start_col", 11),
+            lambda s: setattr(s.initial_result, "total_columns", 1001),
+            lambda s: s.ClearField("parsed_through_col"),
+            lambda s: setattr(s, "parsed_through_col", 29),
+            lambda s: s.leaps.add(start_col=25, end_col=28),
+        ):
+            bad = clone(first)
+            bad.revision = 2
+            mutate(bad)
+            with self.assertRaises(ProtocolError):
+                self.tracker.accept(bad)
+
+    def test_overlapping_out_of_range_or_unready_leaps_rejected(self):
+        for value in (
+            self.ready(leaps=[pb.LeapRange(start_col=10, end_col=1000)]),
+            self.ready(leaps=[pb.LeapRange(start_col=10, end_col=20), pb.LeapRange(start_col=20, end_col=30)]),
+            self.ready(parsed_through_col=19),
+            self.snapshot(leaps=[pb.LeapRange(start_col=10, end_col=20)]),
+        ):
+            with self.assertRaises(ProtocolError):
+                self.tracker.accept(value)
+
+    def test_terminal_saved_as_full_snapshot(self):
+        snapshot = self.ready(state=pb.JOB_STATE_SUCCEEDED)
+        with tempfile.TemporaryDirectory() as directory:
+            save_terminal(snapshot, directory)
+            saved = json.loads((Path(directory) / (self.job_id + ".json")).read_text(encoding="utf-8"))
+            self.assertEqual(saved["job_id"], self.job_id)
+            self.assertEqual(len(saved["leaps"]), 1)
 
     def test_same_version_different_content(self):
         self.tracker.accept(self.snapshot())

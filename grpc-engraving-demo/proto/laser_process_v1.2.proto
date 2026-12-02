@@ -1,0 +1,309 @@
+// 激光处理通信协议 v1.2
+// WPF 上位机为客户端,Linux 激光处理程序为服务端,使用 gRPC + mTLS。
+// 提交完整参数 -> 返回启动参数 -> 持续返回累计蛙跳列表 -> 解析结束。
+// 长度 mm,分辨率 dpi,转速 r/min;列号从 0 开始,区间包含起止列。
+// 需要 protobuf >= 3.15(proto3 optional)。
+// 本文件独立生成代码,不要与其他版本的同名消息一起编译。
+//
+
+syntax = "proto3";
+
+package laser.v1;
+
+option csharp_namespace = "Laser.V1";
+
+service LaserProcess {
+  // 查询版本与通信限制;api_version 必须为 "1.2",不匹配时客户端应拒绝提交。
+  rpc GetServerInfo (GetServerInfoRequest) returns (GetServerInfoReply);
+
+  // 一次提交全部参数。服务端按以下固定顺序处理:
+  //   1) 幂等/复用检查:job_id 等于当前记录 => 返回原作业,忽略本次 params,不重新解析;
+  //   2) 参数校验:失败返回 1xxx,不创建作业,也不清除当前记录。
+  //   3) 忙检查:当前记录为非终态(QUEUED/RUNNING/READY)=> 3003。
+  //   4) 接受:清除上一个终态作业的全部记录,创建新作业,state = QUEUED。
+  rpc SubmitJob (SubmitJobRequest) returns (SubmitJobReply);
+
+  // 先返回当前完整状态,再推送变化;取消订阅不取消作业。
+  // 已结束的作业只返回一次最终状态。非法/不存在/已被替换的 ID 返回非 OK 状态后关流。
+  // 不设置短总 deadline;正常终态发送后以 gRPC OK 结束。
+  rpc WatchJob (WatchJobRequest) returns (stream WatchJobEvent);
+
+  // 查询当前完整状态及全部蛙跳,用于断线恢复;不需要历史补发。
+  // job_id 不是当前记录(已被替换、过期或服务端重启丢失)=> 3001。
+  rpc GetJob (GetJobRequest) returns (GetJobReply);
+
+  // 取回服务端当前保留的唯一作业记录(进行中或最近一次终态),用于上位机丢失 job_id 后恢复。
+  // 没有任何记录 => status = 3001。
+  rpc GetCurrentJob (GetCurrentJobRequest) returns (GetJobReply);
+
+  // 请求取消解析;实际取消以 CANCELED 为准,不代表 PLC 已停机。
+  rpc CancelJob (CancelJobRequest) returns (CancelJobReply);
+}
+
+// 枚举
+
+enum EngraveType {
+  ENGRAVE_TYPE_UNSPECIFIED = 0;
+  ENGRAVE_TYPE_DIRECT      = 1; // 直雕
+  ENGRAVE_TYPE_CERAMIC     = 2; // 陶瓷
+  ENGRAVE_TYPE_VINYL       = 3; // 黑胶
+}
+
+enum EngraveMode {
+  ENGRAVE_MODE_UNSPECIFIED = 0;
+  ENGRAVE_MODE_PRODUCTION  = 1; // 正式雕刻
+  ENGRAVE_MODE_DEBUG       = 2; // 调试雕刻
+}
+
+enum LaserSelect {
+  LASER_SELECT_UNSPECIFIED = 0;
+  LASER_SELECT_1           = 1; // 激光 1
+  LASER_SELECT_2           = 2; // 激光 2
+  LASER_SELECT_DUAL        = 3; // 双光,共用一个文件
+}
+
+enum ScanMode {
+  SCAN_MODE_UNSPECIFIED = 0;
+  SCAN_MODE_STEP        = 1; // 步进
+  SCAN_MODE_SPIRAL      = 2; // 螺旋
+}
+
+enum ArrangeMode {
+  ARRANGE_MODE_UNSPECIFIED = 0;
+  ARRANGE_MODE_HORIZONTAL  = 1; // 水平排列
+  ARRANGE_MODE_VERTICAL    = 2; // 垂直排列
+}
+
+// QUEUED -> RUNNING -> READY -> SUCCEEDED;任一非终态可转为 FAILED/CANCELED。
+// 所有状态均指解析作业,不代表 PLC 的运动或雕刻状态;终态不可逆。
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_QUEUED      = 1; // 已接收,等待解析
+  JOB_STATE_RUNNING     = 2; // 初始解析中
+  JOB_STATE_SUCCEEDED   = 3; // 全部解析完成,结果可获取
+  JOB_STATE_FAILED      = 4; // 解析失败
+  JOB_STATE_CANCELED    = 5; // 解析已取消
+  JOB_STATE_READY       = 6; // 参数就绪,继续解析
+}
+
+enum WatchJobEventType {
+  WATCH_JOB_EVENT_TYPE_UNSPECIFIED = 0;
+  WATCH_JOB_EVENT_TYPE_SNAPSHOT    = 1; // 首次返回当前完整状态
+  WATCH_JOB_EVENT_TYPE_UPDATE      = 2; // 数据或状态更新
+  WATCH_JOB_EVENT_TYPE_HEARTBEAT   = 3; // 心跳,仍携带完整状态
+}
+
+// 业务选择枚举的 UNSPECIFIED/未知值均应拒绝;ErrorCode 的 0 明确表示成功。
+// 业务错误通过 Status 返回;认证、传输等错误使用 gRPC 状态码。
+enum ErrorCode {
+  ERROR_CODE_OK                       = 0;    // 成功
+  ERROR_CODE_INVALID_PARAMETER        = 1001; // 参数取值非法
+  ERROR_CODE_MISSING_FIELD            = 1002; // 缺少必填参数
+  ERROR_CODE_PARAMETER_CONFLICT       = 1003; // 参数冲突
+  ERROR_CODE_UNSPECIFIED_ENUM         = 1004; // 枚举未填写或无效
+  ERROR_CODE_PATH_ILLEGAL             = 1005; // 文件名非法
+  ERROR_CODE_CURVE_INVALID            = 1006; // 曲线内容或哈希无效
+  ERROR_CODE_IMAGE_NOT_FOUND          = 2001; // 文件不存在
+  ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED = 2002; // 文件格式不支持
+  ERROR_CODE_COORDINATE_OUT_OF_RANGE  = 2003; // 坐标超出范围
+  ERROR_CODE_DPI_INVALID              = 2004; // 分辨率无效
+  ERROR_CODE_IMAGE_READ_FAILED        = 2005; // 文件读取失败
+  ERROR_CODE_IMAGE_TOO_LARGE          = 2006; // 文件过大
+  ERROR_CODE_JOB_NOT_FOUND            = 3001; // 作业不存在、已被新作业替换,或服务端已重启
+  ERROR_CODE_JOB_TIMEOUT              = 3002; // 初始解析超时
+  ERROR_CODE_SERVER_BUSY              = 3003; // 已有未结束的作业
+  ERROR_CODE_JOB_ALREADY_FINISHED     = 3004; // 作业已结束,无法取消
+  ERROR_CODE_INTERNAL                 = 9000; // 内部错误
+}
+
+// 基础数据
+
+message Status {
+  ErrorCode code = 1; // 业务状态码
+  string message = 2; // 说明
+  string field   = 3; // 出错字段,无则为空
+}
+
+message Point2D {
+  double x_mm = 1; // X 轴起始位置
+  double y_mm = 2; // Y 轴起始位置
+}
+
+message CurveData {
+  string name   = 1; // 曲线名称
+  bytes content = 2; // 曲线文件内容
+  string sha256 = 3; // 内容的 SHA-256,64 位小写十六进制
+}
+
+message SystemConfig {
+  optional bool noise_enabled     = 1; // 是否加噪点
+  optional uint32 noise_threshold = 2; // 噪点阈值,允许 0
+  uint32 encoder_lines            = 3; // 编码器线数
+  uint32 pre_coupling_turns        = 4; // 轴耦合前旋转圈数
+  uint32 leap_min_columns          = 5; // 蛙跳最小列数
+  optional bool keep_parsed_data   = 6; // 是否在服务端保存解析数据
+}
+
+// 调试参数;count 必须为正奇数,OFFSET/延迟测试仅用于双光。
+
+message FocusTest {
+  double start_mm     = 1; // 焦距初始值
+  double step_mm      = 2; // 焦距步进值
+  uint32 count        = 3; // 测试数量
+  double file_gap_mm  = 4; // 测试文件间距
+  ArrangeMode arrange = 5; // 排列方式
+}
+
+message OffsetTest {
+  double start_mm     = 1; // OFFSET 初始值
+  uint32 count        = 2; // 测试数量
+  double step_mm      = 3; // OFFSET 步进值
+  double file_gap_mm  = 4; // 测试文件间距
+  ArrangeMode arrange = 5; // 排列方式
+}
+
+// start_mm/step_mm 沿用既有字段名,实际延迟单位仍需工艺确认。
+message DelayTest {
+  double start_mm     = 1; // 延迟初始值
+  double step_mm      = 2; // 延迟步进值
+  uint32 count        = 3; // 测试数量
+  double file_gap_mm  = 4; // 测试文件间距
+  ArrangeMode arrange = 5; // 排列方式
+}
+
+message SmearTest {} // 拖影测试,无参数
+
+// 作业参数;
+// offset_mm 仅双光必填。必要子消息 start/curve/config 必须存在;所有浮点数必须为有限值。
+message JobParams {
+  EngraveType engrave_type = 1; // 雕刻类型
+  EngraveMode engrave_mode = 2; // 正式/调试
+  string image_name       = 3; // 服务端固定目录内的文件名,禁止路径;双光共用
+
+  uint32 dpi_x = 4; // X 分辨率
+  uint32 dpi_y = 5; // Y 分辨率
+  double roller_diameter_mm   = 6; // 版辊直径
+  double roller_face_length_mm = 7; // 版辊面长
+  LaserSelect laser_select    = 8; // 激光选择
+  Point2D start               = 9; // 起始坐标
+  optional bool leap_enabled  = 10; // 是否启用蛙跳
+  optional bool seamless      = 11; // 是否无缝接雕刻
+  ScanMode scan_mode          = 12; // 扫描方式
+  double speed_rpm            = 13; // 转速,r/min
+  CurveData curve             = 14; // 雕刻映射曲线
+  optional double offset_mm   = 15; // 双光 OFFSET,mm
+  SystemConfig config         = 16; // 系统配置
+
+  // 调试模式必须且只能选择一项;正式模式不填写。
+  oneof debug_test {
+    FocusTest focus_test   = 17; // 焦距测试
+    OffsetTest offset_test = 18; // OFFSET 测试
+    DelayTest delay_test   = 19; // 延迟测试
+    SmearTest smear_test   = 20; // 拖影测试
+  }
+
+}
+
+// 结果;所有列号均为 PLC 作业绝对列号,范围 [0, total_columns - 1]。
+
+message LeapRange {
+  uint32 start_col = 1; // 蛙跳开始列,包含
+  uint32 end_col   = 2; // 蛙跳结束列,包含
+}
+
+// 初始参数确定后不再改变;READY/SUCCEEDED 必须携带,就绪后失败/取消仍保留。
+// total_columns 必须大于 0;单光时双光专用字段为 0。
+message InitialResult {
+  double advance_mm     = 1; // X 轴步进值,25.4 / dpi_x
+  uint32 image_width_px  = 2; // 处理后图像宽度,像素
+  uint32 image_height_px = 3; // 处理后图像高度,像素
+  uint32 total_columns   = 4; // 作业总列数
+  uint32 columns_laser1  = 5; // 双光时激光 1 文件列数(共用一个文件时等于 image_width_px)
+  uint32 offset_columns  = 6; // 双光 OFFSET 折算列数
+  double line_speed_mps  = 7; // 线速度,π × 直径(mm) × rpm / 60000
+}
+
+// 请求与响应
+
+message GetServerInfoRequest {}
+message GetServerInfoReply {
+  string server_version = 1; // 服务端版本
+  string api_version    = 2; // 固定为 "1.2"
+  uint32 max_message_bytes = 3; // 单条消息大小上限,包含事件外层
+  repeated string supported_image_formats = 4; // 支持的文件格式
+}
+
+message SubmitJobRequest {
+  string job_id    = 1; // 客户端生成的 UUID
+  JobParams params = 2; // 完整作业参数
+}
+
+message SubmitJobReply {
+  Status status  = 1; // 校验及接收结果,不是解析结果
+  string job_id  = 2; // 作业 ID
+  JobState state = 3; // 当前解析状态
+}
+
+message GetJobRequest {
+  string job_id = 1; // 作业 ID
+}
+
+message GetCurrentJobRequest {}
+
+// 完整状态:所有字段必须对应同一时刻,Status 子消息必须显式设置。
+// status 非 OK 时忽略其他业务字段;job_error 仅在 FAILED 时存在且 code 非 OK。
+message GetJobReply {
+  Status status           = 1; // 查询结果
+  string job_id           = 2; // 作业 ID
+  JobState state          = 3; // 解析状态
+  optional uint32 progress_percent = 4; // 解析进度 0-100,可不提供
+  Status job_error        = 5; // 解析失败原因
+  uint64 revision = 6; // 数据版本,从 1 递增;查询/心跳不增加
+  InitialResult initial_result = 7; // 就绪后始终携带的启动参数
+
+  // 已确认解析到的最后一列;未确定时不传,确定后不倒退。
+  // 此范围内不会再新增/修改蛙跳。可不填
+  optional uint32 parsed_through_col = 10;
+
+  // 全部已确认蛙跳,按列号升序且不重叠;仅末尾追加,旧条目不可修改或删除。
+  // 非空时启动参数必须存在。
+  // 若提供 parsed_through_col,每个 end_col 必须 <= parsed_through_col。
+  // 未启用蛙跳时为空;解析中为空不代表最终没有,成功且为空才表示最终没有。
+  // 失败/取消保留已确认数据,但不得据此继续雕刻;完整列表超限时明确失败,禁止截断。
+  repeated LeapRange leaps = 11;
+
+}
+
+message WatchJobRequest {
+  string job_id = 1; // 作业 ID
+}
+
+// 每条事件均携带完整状态和累计列表;重连直接取得最新全量,不补发历史。
+// 参数就绪/新增蛙跳/状态变化立即推送;
+// 被限频的最新进度需定时补发。约 10 秒无消息发心跳,两端启用 HTTP/2 keepalive。
+// 同一订阅版本不倒退;慢客户端可合并为最新完整状态,但不能漏掉最终状态。
+// 上位机按 job_id + 列表位置去重,只向 PLC 下发未确认接收的后缀;
+// 每次收到快照须校验旧前缀未变化(位置及 start_col/end_col 均一致),否则按协议错误处理。
+message WatchJobEvent {
+  WatchJobEventType event_type = 1; // 消息类型
+  GetJobReply snapshot        = 2; // 当前完整状态
+}
+
+message CancelJobRequest {
+  string job_id = 1; // 作业 ID
+}
+
+message CancelJobReply {
+  Status status  = 1; // 是否接受取消
+  JobState state = 2; // 当前解析状态
+}
+
+// 运行约定:
+// - READY 不等待客户端确认才继续解析,也不是 PLC 启动许可;实时控制和联锁留在 PLC。
+// - 仅发布边界已确定的完整蛙跳,不能将解析列号推进到尚未闭合的蛙跳内。
+// - 首次订阅与状态读取须原子衔接;终态完整状态发送后正常关流,异常则用 GetJob/GetCurrentJob 核实。
+// - 服务端只保留一个作业记录;终态记录保留到下一个被接受的 SubmitJob 清除为止。
+//   上位机必须先收到并持久化终态快照,再提交下一个作业。
+// - 服务端重启后记录可能丢失,不要自动重提;上位机本地保存的蛙跳列表为兜底。
+// - 超限前预留错误信息空间,失败仍保留已发布的完整列表;不得静默丢失旧数据。
+// - PLC 接收位置需可恢复且有确认/去重机制;收到网络消息不等于 PLC 已接收或执行。

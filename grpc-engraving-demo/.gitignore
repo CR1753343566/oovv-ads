@@ -8,3 +8,4 @@ engraving_pb2_grpc.py
 laser_process_pb2.py
 laser_process_pb2_grpc.py
 *.key
+/client_results/

@@ -76,47 +76,65 @@ public final class MockParser {
         return integer.longValue();
     }
 
-    public JobResult parse(JobParams params) {
+    public static final class ParsedFile {
+        public final InitialResult initial;
+        private final JsonObject document;
+
+        private ParsedFile(InitialResult initial, JsonObject document) {
+            this.initial = initial;
+            this.document = document;
+        }
+
+        public JsonArray leapItems() {
+            JsonElement value = document.get("leaps");
+            if (value == null || !value.isJsonArray()) {
+                throw new BusinessException(ErrorCode.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED, "leaps 必须是数组。");
+            }
+            return value.getAsJsonArray();
+        }
+    }
+
+    public ParsedFile prepare(JobParams params) {
         JsonObject document = read(params.getImageName());
         try {
             boolean dual = params.getLaserSelect() == LaserSelect.LASER_SELECT_DUAL;
             long total = uint32(document, dual ? "dual_total_columns" : "single_total_columns");
-            double speed = Math.PI * params.getRollerDiameterMm() * params.getSpeedRpm() / 60 / 1000;
-            if (!Double.isFinite(speed)) {
-                throw new IllegalArgumentException("线速度超出可表达范围");
+            long width = uint32(document, "image_width_px");
+            long height = uint32(document, "image_height_px");
+            double speed = Math.PI * params.getRollerDiameterMm() * params.getSpeedRpm() / 60000;
+            if (total == 0 || width == 0 || height == 0 || !Double.isFinite(speed)) {
+                throw new IllegalArgumentException("尺寸、总列数或线速度无效");
             }
-            JobResult.Builder result = JobResult.newBuilder()
+            InitialResult.Builder result = InitialResult.newBuilder()
                 .setAdvanceMm(25.4 / Integer.toUnsignedLong(params.getDpiX()))
-                .setImageWidthPx((int) uint32(document, "image_width_px"))
-                .setImageHeightPx((int) uint32(document, "image_height_px"))
+                .setImageWidthPx((int) width).setImageHeightPx((int) height)
                 .setTotalColumns((int) total).setLineSpeedMps(speed);
             if (dual) {
-                result.setColumnsLaser1((int) uint32(document, "columns_laser1"))
-                    .setOffsetColumns((int) uint32(document, "offset_columns"));
-            }
-            if (params.getLeapEnabled()) {
-                JsonArray ranges = document.getAsJsonArray("leaps");
-                if (ranges == null) { throw new IllegalArgumentException("缺少 leaps"); }
-                long last = -1;
-                for (JsonElement element : ranges) {
-                    JsonObject range = element.getAsJsonObject();
-                    long start = uint32(range, "start_col");
-                    long end = uint32(range, "end_col");
-                    if (start > end || start <= last || end >= total) {
-                        throw new IllegalArgumentException("Demo 区间须 0 起始含端点、升序不重叠且不越界");
-                    }
-                    result.addLeaps(LeapRange.newBuilder().setStartCol((int) start).setEndCol((int) end));
-                    last = end;
+                long laser1 = uint32(document, "columns_laser1");
+                if (laser1 != width) {
+                    throw new IllegalArgumentException("共用文件时 columns_laser1 必须等于 image_width_px");
                 }
+                result.setColumnsLaser1((int) laser1).setOffsetColumns((int) uint32(document, "offset_columns"));
             }
-            JobResult built = result.build();
-            if (built.getSerializedSize() > Validation.MAX_MESSAGE_BYTES - 1024) {
-                throw new IllegalArgumentException("模拟结果超过消息大小限制");
-            }
-            return built;
+            return new ParsedFile(result.build(), document);
         } catch (IllegalArgumentException | IllegalStateException | ArithmeticException | ClassCastException error) {
             throw new BusinessException(ErrorCode.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED,
-                "模拟结果构造失败：" + error.getMessage());
+                "启动参数构造失败：" + error.getMessage());
+        }
+    }
+
+    public LeapRange leap(JsonElement element, long lastEnd, long total) {
+        try {
+            JsonObject range = element.getAsJsonObject();
+            long start = uint32(range, "start_col");
+            long end = uint32(range, "end_col");
+            if (start > end || start <= lastEnd || end >= total) {
+                throw new IllegalArgumentException("区间须 0 起始含端点、升序不重叠且不越界");
+            }
+            return LeapRange.newBuilder().setStartCol((int) start).setEndCol((int) end).build();
+        } catch (IllegalArgumentException | IllegalStateException | ArithmeticException | ClassCastException error) {
+            throw new BusinessException(ErrorCode.ERROR_CODE_IMAGE_FORMAT_UNSUPPORTED,
+                "蛙跳数据无效：" + error.getMessage());
         }
     }
 }

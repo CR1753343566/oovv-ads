@@ -36,14 +36,14 @@ public final class Validation {
     }
 
     public static void filename(String name) {
-        boolean invalid = name.trim().isEmpty() || name.contains("..")
+        boolean invalid = name.trim().isEmpty() || name.equals(".") || name.equals("..")
             || name.endsWith(".") || name.endsWith(" ");
         for (char c : name.toCharArray()) {
-            invalid |= c < 32 || c >= 128 || "/\\:\"<>|?*".indexOf(c) >= 0;
+            invalid |= c < 32 || "/\\:\"<>|?*".indexOf(c) >= 0;
         }
         if (invalid) {
             throw new BusinessException(ErrorCode.ERROR_CODE_PATH_ILLEGAL,
-                "仅接受固定目录下的 ASCII 直接文件名。", "params.image_name");
+                "仅接受固定目录下的直接文件名。", "params.image_name");
         }
     }
 
@@ -104,17 +104,10 @@ public final class Validation {
         require(params.hasStart(), "params.start");
         require(params.hasCurve(), "params.curve");
         require(params.hasConfig(), "params.config");
-        require(params.hasLeapEnabled(), "params.leap_enabled");
-        require(params.hasSeamless(), "params.seamless");
-        require(params.getConfig().hasNoiseEnabled(), "params.config.noise_enabled");
-        require(params.getConfig().hasNoiseThreshold(), "params.config.noise_threshold");
-        require(params.getConfig().hasKeepParsedData(), "params.config.keep_parsed_data");
-        filename(params.getImageName());
-        if (params.hasImageNameLaser2() && !params.getImageNameLaser2().isEmpty()
-                && !params.getImageNameLaser2().equals(params.getImageName())) {
-            throw new BusinessException(ErrorCode.ERROR_CODE_PARAMETER_CONFLICT,
-                "双光共用一个文件。", "params.image_name_laser2");
+        if (params.getLaserSelect() == LaserSelect.LASER_SELECT_DUAL) {
+            require(params.hasOffsetMm(), "params.offset_mm");
         }
+        filename(params.getImageName());
         positive(Integer.toUnsignedLong(params.getDpiX()), "params.dpi_x");
         positive(Integer.toUnsignedLong(params.getDpiY()), "params.dpi_y");
         positive(params.getRollerDiameterMm(), "params.roller_diameter_mm");

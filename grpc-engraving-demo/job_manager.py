@@ -1,41 +1,32 @@
-"""内存作业注册表；与 RPC/订阅生命周期分离，不操作真实设备。"""
+"""v1.2 单作业记录；完整快照与 RPC/订阅生命周期分离。"""
 
 import asyncio
-from collections import deque
-import hashlib
 import logging
 
 from demo_common import (
-    BusinessError, TERMINAL_STATES, build_mock_result, clone, ok_status,
-    pb, read_mock_document, validate_job_id, validate_params,
+    MAX_MESSAGE_BYTES, BusinessError, TERMINAL_STATES, build_initial_result,
+    build_mock_leap, clone, mock_leap_items, ok_status, pb,
+    read_mock_document, validate_job_id, validate_params,
 )
-
 
 LOGGER = logging.getLogger("laser-demo.jobs")
 
 
 class Subscription:
-    def __init__(self, snapshot):
-        self.latest = snapshot
-        # 单个作业只会进入 RUNNING 和一个终态，状态通知数量天然有界。
-        self.states = deque(maxlen=3)
-        self.progress = None
+    def __init__(self, job):
+        self.job = job
+        self.latest = clone(job.snapshot)
         self.changed = asyncio.Event()
 
-    def publish(self, snapshot, state_changed):
-        self.latest = snapshot
-        if state_changed:
-            self.progress = None
-            self.states.append(snapshot)
-        else:
-            self.progress = snapshot
+    def publish(self, snapshot):
+        # 累计全量允许合并中间状态，只保留最新一份，避免慢订阅无限积压。
+        self.latest = clone(snapshot)
         self.changed.set()
 
 
 class Job:
-    def __init__(self, request, digest):
+    def __init__(self, request):
         self.params = clone(request.params)
-        self.digest = digest
         self.snapshot = pb.GetJobReply(
             status=ok_status(), job_id=request.job_id,
             state=pb.JOB_STATE_QUEUED, revision=1,
@@ -46,47 +37,49 @@ class Job:
 
 
 class JobManager:
-    def __init__(self, data_dir, step_delay=0.4, max_jobs=128, max_watchers=32):
+    def __init__(self, data_dir, step_delay=0.4, max_watchers=32):
         self.data_dir = data_dir
         self.step_delay = step_delay
-        self.max_jobs = max_jobs
         self.max_watchers = max_watchers
-        self.jobs = {}
-        self.active_id = None
+        self.max_snapshot_bytes = MAX_MESSAGE_BYTES - 4096
+        self.current = None
         self.watcher_count = 0
         self.lock = asyncio.Lock()
         self.closing = False
+        self.tasks = set()
 
     async def submit(self, request):
         validate_job_id(request.job_id)
-        if not request.HasField("params"):
-            raise BusinessError(pb.ERROR_CODE_MISSING_FIELD, "缺少 params。", "params")
-        digest = hashlib.sha256(request.params.SerializeToString(deterministic=True)).digest()
         async with self.lock:
-            existing = self.jobs.get(request.job_id)
-            if existing is not None:
-                if existing.digest != digest:
-                    raise BusinessError(pb.ERROR_CODE_JOB_ID_CONFLICT, "该 job_id 已用于不同参数。", "job_id")
-                return clone(existing.snapshot)
+            if self.current is not None and request.job_id == self.current.snapshot.job_id:
+                return clone(self.current.snapshot)
+            if not request.HasField("params"):
+                raise BusinessError(pb.ERROR_CODE_MISSING_FIELD, "缺少 params。", "params")
             validate_params(request.params)
-            if self.closing or self.active_id is not None or len(self.jobs) >= self.max_jobs:
-                raise BusinessError(pb.ERROR_CODE_SERVER_BUSY, "已有作业执行或内存记录已满（上限 {}）。".format(self.max_jobs))
-            job = Job(request, digest)
-            self.jobs[request.job_id] = job
-            self.active_id = request.job_id
+            if self.closing or (self.current is not None and self.current.snapshot.state not in TERMINAL_STATES):
+                raise BusinessError(pb.ERROR_CODE_SERVER_BUSY, "已有未结束的解析作业。")
+            job = Job(request)
+            self.current = job
             job.task = asyncio.create_task(self._run(job))
+            self.tasks.add(job.task)
+            job.task.add_done_callback(self.tasks.discard)
             return clone(job.snapshot)
 
     def _find(self, job_id):
         validate_job_id(job_id)
-        job = self.jobs.get(job_id)
-        if job is None:
-            raise BusinessError(pb.ERROR_CODE_JOB_NOT_FOUND, "内存中没有该作业；服务重启后记录不保留。", "job_id")
-        return job
+        if self.current is None or self.current.snapshot.job_id != job_id:
+            raise BusinessError(pb.ERROR_CODE_JOB_NOT_FOUND, "没有该作业，可能已被替换或服务已重启。", "job_id")
+        return self.current
 
     async def get(self, job_id):
         async with self.lock:
             return clone(self._find(job_id).snapshot)
+
+    async def get_current(self):
+        async with self.lock:
+            if self.current is None:
+                raise BusinessError(pb.ERROR_CODE_JOB_NOT_FOUND, "当前没有作业记录。")
+            return clone(self.current.snapshot)
 
     async def subscribe(self, job_id):
         async with self.lock:
@@ -96,18 +89,18 @@ class JobManager:
                 return initial, None
             if self.watcher_count >= self.max_watchers:
                 raise BusinessError(pb.ERROR_CODE_SERVER_BUSY, "订阅数量已达上限。")
-            subscription = Subscription(initial)
+            subscription = Subscription(job)
             job.subscribers.add(subscription)
             self.watcher_count += 1
             return initial, subscription
 
-    async def unsubscribe(self, job_id, subscription):
+    async def unsubscribe(self, subscription):
         if subscription is None:
             return
         async with self.lock:
-            job = self.jobs.get(job_id)
-            if job is not None and subscription in job.subscribers:
-                job.subscribers.remove(subscription)
+            # 新作业可能已替换旧记录，必须从订阅原来所属的作业解绑。
+            if subscription in subscription.job.subscribers:
+                subscription.job.subscribers.remove(subscription)
                 self.watcher_count -= 1
 
     async def cancel_job(self, job_id):
@@ -116,34 +109,38 @@ class JobManager:
             if job.snapshot.state in TERMINAL_STATES:
                 raise BusinessError(pb.ERROR_CODE_JOB_ALREADY_FINISHED, "作业已经结束。")
             job.cancel.set()
-            # 这里只接受取消请求；观察到 CANCELED 终态才表示模拟处理停止。
             return clone(job.snapshot)
 
-    async def _update(self, job, state=None, progress=None, result=None, error=None):
+    async def _update(self, job, state=None, progress=None, initial=None, leap=None, through=None, error=None):
         async with self.lock:
             current = job.snapshot
             if current.state in TERMINAL_STATES:
                 return
-            target_state = state if state is not None else current.state
+            updated = clone(current)
             if job.cancel.is_set():
-                target_state, result, error = pb.JOB_STATE_CANCELED, None, None
-            state_changed = target_state != current.state
-            new_progress = current.progress_percent if progress is None else progress
-            if not state_changed and new_progress == current.progress_percent:
+                updated.state = pb.JOB_STATE_CANCELED
+            else:
+                if state is not None:
+                    updated.state = state
+                if progress is not None:
+                    updated.progress_percent = progress
+                if initial is not None:
+                    updated.initial_result.CopyFrom(initial)
+                if leap is not None:
+                    updated.leaps.add().CopyFrom(leap)
+                if through is not None:
+                    updated.parsed_through_col = through
+                if error is not None:
+                    updated.job_error.CopyFrom(error)
+            if updated == current:
                 return
-            updated = pb.GetJobReply(
-                status=ok_status(), job_id=current.job_id, state=target_state,
-                progress_percent=new_progress, revision=current.revision + 1,
-            )
-            if result is not None:
-                updated.result.CopyFrom(result)
-            if error is not None:
-                updated.job_error.CopyFrom(error)
+            updated.revision = current.revision + 1
+            limit = MAX_MESSAGE_BYTES - 16 if updated.state in TERMINAL_STATES else self.max_snapshot_bytes
+            if updated.ByteSize() > limit:
+                raise BusinessError(pb.ERROR_CODE_INTERNAL, "累计快照超过 Demo 容量上限；保留此前列表。")
             job.snapshot = updated
             for subscriber in job.subscribers:
-                subscriber.publish(clone(updated), state_changed)
-            if target_state in TERMINAL_STATES and self.active_id == current.job_id:
-                self.active_id = None
+                subscriber.publish(updated)
 
     async def _pause(self, job):
         try:
@@ -154,24 +151,35 @@ class JobManager:
 
     async def _run(self, job):
         try:
-            await self._update(job, state=pb.JOB_STATE_RUNNING)
+            await self._update(job, state=pb.JOB_STATE_RUNNING, progress=0)
             if not await self._pause(job):
                 await self._update(job, state=pb.JOB_STATE_CANCELED)
                 return
-            loop = asyncio.get_running_loop()
-            document = await loop.run_in_executor(
+            document = await asyncio.get_running_loop().run_in_executor(
                 None, read_mock_document, self.data_dir, job.params.image_name
             )
-            for progress in (10, 30, 55, 80, 100):
-                if job.cancel.is_set():
-                    await self._update(job, state=pb.JOB_STATE_CANCELED)
-                    return
-                await self._update(job, progress=progress)
+            initial = build_initial_result(job.params, document)
+            await self._update(job, state=pb.JOB_STATE_READY, progress=10, initial=initial)
+            if not await self._pause(job):
+                await self._update(job, state=pb.JOB_STATE_CANCELED)
+                return
+            items = mock_leap_items(document) if job.params.leap_enabled else []
+            last_end = -1
+            for index, item in enumerate(items):
+                leap = build_mock_leap(item, last_end, initial.total_columns)
+                await self._update(job, leap=leap, through=leap.end_col,
+                                   progress=10 + (index + 1) * 70 // len(items))
+                last_end = leap.end_col
                 if not await self._pause(job):
                     await self._update(job, state=pb.JOB_STATE_CANCELED)
                     return
-            result = build_mock_result(job.params, document)
-            await self._update(job, state=pb.JOB_STATE_SUCCEEDED, result=result)
+            if not items:
+                await self._update(job, progress=80)
+                if not await self._pause(job):
+                    await self._update(job, state=pb.JOB_STATE_CANCELED)
+                    return
+            await self._update(job, state=pb.JOB_STATE_SUCCEEDED, progress=100,
+                               through=initial.total_columns - 1)
         except BusinessError as error:
             await self._update(job, state=pb.JOB_STATE_FAILED, error=error.status())
         except asyncio.CancelledError:
@@ -186,7 +194,7 @@ class JobManager:
     async def shutdown(self):
         async with self.lock:
             self.closing = True
-            tasks = [job.task for job in self.jobs.values() if not job.task.done()]
+            tasks = list(self.tasks)
             for task in tasks:
                 task.cancel()
         if tasks:

@@ -20,6 +20,8 @@ public final class BusinessException extends RuntimeException {
     }
 
     public Status toStatus() {
-        return Status.newBuilder().setCode(code).setMessage(getMessage()).setField(field).build();
+        return Status.newBuilder().setCode(code)
+            .setMessage(getMessage().substring(0, Math.min(512, getMessage().length())))
+            .setField(field.substring(0, Math.min(128, field.length()))).build();
     }
 }

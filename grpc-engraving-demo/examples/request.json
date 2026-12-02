@@ -24,8 +24,7 @@
       "encoder_lines": 9000,
       "pre_coupling_turns": 3,
       "leap_min_columns": 5,
-      "keep_parsed_data": false,
-      "noise_seed": "42"
+      "keep_parsed_data": false
     }
   }
 }

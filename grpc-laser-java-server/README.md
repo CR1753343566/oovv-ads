@@ -1,181 +1,140 @@
-# Java Maven 激光解析服务端 Demo
+# Java Maven 激光解析服务端 Demo（v1.2）
 
-独立 Maven 工程，使用 Java 8+、gRPC Java、Protobuf 和 Netty mTLS，实现与现有 Python 客户端兼容的模拟服务端。
+独立的 Java 8+ Maven 工程，使用 gRPC Java、Protobuf、Netty mTLS，与 Python 客户端使用相同的 v1.2 线协议。**只演示通信，不连接 PLC，不执行激光、运动或安全控制。** 默认回环端口为 **50052**，Python 服务端默认使用 50051。
 
-**仅用于通信演示；不连接 PLC，不执行。** 默认回环端口为 **50052**，避免与 Python 服务端默认的 50051 冲突。
+## 1. 构建与 IDE 调试
 
-## 1. 构建
-
-本机检查到 OpenJDK 8u392、Maven 3.6.3。工程按 Java 8 编译，依赖锁定为 Demo 基线，不代表生产维护版本建议。需要支持 ALPN 的较新 JDK 8（本机版本符合这一版本条件），也可使用较新的受维护 JDK。传输使用 JDK TLS 提供器，固定 TLS 1.2，不依赖 OpenSSL 安装或 native tcnative。
-
-在仓库根目录的 PowerShell 中：
+在本目录执行：
 
 ```powershell
-cd .\grpc-laser-java-server
-mvn test
-mvn package
+mvn -o test
+mvn -o package
 ```
 
-**首次在线执行 Maven 会下载构建插件和依赖，请在你允许下载时手动运行。** 本次没有在线构建、安装依赖或修改你的 Maven 配置；会沿用你已有的 Maven 仓库/镜像设置。
+`-o` 使用本机缓存，不下载依赖。缓存不全时会明确失败；需要联网下载时由你决定是否去掉 `-o`。本次未增加依赖或修改 Maven 配置。工程使用 Java 8 编译，需要支持 ALPN 的较新 JDK 8（本机 8u392 符合），也可选受维护的较新 JDK。
 
-Maven 自动执行：
+Maven 自动从 `src/main/proto/laser_process.proto` 生成消息及 `LaserProcessGrpc`，源码位于 `target/generated-sources/protobuf/java` 和 `target/generated-sources/protobuf/grpc-java`，不手改、不提交。
 
-```text
-src/main/proto/laser_process.proto
-    → protoc 生成消息/枚举 Java 类
-    → protoc-gen-grpc-java 生成 LaserProcessGrpc.java
-    → 编译源码与生成代码
-    → JUnit 测试
-    → 打包可运行的依赖合并 JAR
-```
-
-产物：
+产物保持原 Maven 版本号，**JAR 名字中的 0.2.0 不代表接口版本**；`GetServerInfo.api_version` 为 `1.2`：
 
 ```text
 target/grpc-laser-java-server-0.2.0-SNAPSHOT.jar
 ```
 
-生成类位于 `target/generated-sources/protobuf/`，不手改、不提交。运行目录默认为本工程目录；数据及证书路径是相对于当前工作目录，而不是 JAR 所在目录。
+IDEA 中直接打开本目录的 `pom.xml`，重新加载 Maven，执行一次 `compile` 后运行或调试 `com.example.laserdemo.ServerMain.main` 即可，**不必先打包，也不依赖 Spring Boot**。工作目录设置为本工程目录；断点可放在 `LaserService.submitJob`、`JobManager.run`、`MockParser.prepare/leap`。
 
-## 2. 准备 mTLS 测试身份
+## 2. 协议源与同步
 
-可选择以下一种方式，不要混用不同 CA 签发的身份与信任根。
+唯一业务契约在 [Python Demo 的 v1.2 协议](../grpc-engraving-demo/proto/laser_process_v1.2.proto)，语义见 [处理接口说明V1.2](../grpc-engraving-demo/proto/处理接口说明V1.2.md)。Java 副本只增加 `java_package/java_multiple_files/java_outer_classname` 三项生成选项。
 
-### 方式 A：独立使用 JDK 生成
+从仓库根目录同步后重新编译：
 
-构建完成后：
+```powershell
+.\grpc-engraving-demo\.venv\Scripts\python.exe .\grpc-engraving-demo\generate_proto.py --overwrite --sync-java
+mvn -o -f .\grpc-laser-java-server\pom.xml compile
+```
+
+## 3. 准备 mTLS 身份
+
+方式 A：仅用 JDK，在本目录执行：
 
 ```powershell
 java -jar target/grpc-laser-java-server-0.2.0-SNAPSHOT.jar --generate-certs certs
 ```
 
-不依赖 Python、cryptography 或 OpenSSL CLI。工具调用当前 JDK 的 keytool，在临时目录中创建 CA 与两端身份，然后导出：
+工具调用当前 JDK 的 keytool，无需 Python/OpenSSL，生成 `ca.crt/server.crt/server.key/client.crt/client.key`。
 
-```text
-certs/ca.crt
-certs/server.crt
-certs/server.key
-certs/client.crt
-certs/client.key
-```
+- 只接受全新目录，不覆盖已有身份。
+- CA 有效期 365 天，叶证书 30 天；服务端 SAN 含 localhost、127.0.0.1、::1，双方分别具备 serverAuth/clientAuth 用途。
+- PKCS#8 测试私钥未加密，Windows 应限制目录 ACL；不得提交或用于生产。
+- CA 私钥只存在于临时密钥库中，不支持原 CA 原地续签；更新时生成全新目录并让两端一起切换。
+- 生成失败可能留下不完整目录，排查后使用另一个新目录，不直接覆盖。
 
-- 只接受全新的输出目录，不覆盖已有文件，也不递归删除输出目录。
-- CA 有效期 365 天，叶证书 30 天；服务端 SAN 包含 localhost、127.0.0.1 和 ::1，分别有 serverAuth/clientAuth 用途。
-- 私钥为未加密 PKCS#8 测试密钥。POSIX 创建时限制为 0600；Windows 请限制目录 ACL。
-- CA 私钥仅在临时密钥库中使用，工具结束时清理；不支持使用原 CA 原地续签。换身份请新建目录，并让两端同时切换。
-- 生成失败可能留下不完整输出目录；不要直接覆盖，排查后使用另一个全新目录。
-- 测试身份不得用于生产或提交到 Git。
-
-### 方式 B：沿用已有 Python Demo 测试证书
-
-如果 `../grpc-engraving-demo/certs/` 已经有有效证书：
+方式 B：复用已有有效的 Python Demo 证书：
 
 ```powershell
 java -jar target/grpc-laser-java-server-0.2.0-SNAPSHOT.jar --cert-dir ../grpc-engraving-demo/certs
 ```
 
-此时 Python 客户端继续使用其默认 certs 即可，无需重签证书。
+不能混用不同 CA 的身份与信任根。
 
-## 3. 启动 Java 服务端
+## 4. 启动与 Python 客户端
 
-使用本工程证书时：
-
-```powershell
-java -jar target/grpc-laser-java-server-0.2.0-SNAPSHOT.jar
-```
-
-参数示例：
+本目录启动 Java 服务端：
 
 ```powershell
 java -jar target/grpc-laser-java-server-0.2.0-SNAPSHOT.jar --host 127.0.0.1 --port 50052 --cert-dir certs --data-dir server_files --step-delay 0.4
 ```
 
-- 仅允许 127.0.0.1 / ::1 回环监听，无明文模式，不关闭主机名或证书校验。
-- `step-delay` 是模拟阶段等待秒数，范围 0.001～60；改成 12 可观察默认 10 秒心跳。
-- Ctrl+C 停止服务，内存作业丢失。
-- 如果改成 IPv6 监听，客户端使用 `--target "[::1]:50052"`。
+仅允许回环监听，无明文模式，不关闭主机名或证书校验。`step-delay` 为每阶段模拟等待秒数，范围 0.001～60；使用 12 可观察默认约 10 秒的业务心跳。Ctrl+C 关闭服务，内存记录丢失。
 
-## 4. 用现有 Python 客户端联调
-
-另开终端，从仓库根目录切换到 Python Demo。先按该项目 README 安装 Python 依赖并生成新版消息代码；Java 新增的生成选项不影响 Python 的线格式，不需要改客户端源码。
-
-Java 使用本工程 `certs/` 时：
+另开终端，在 Python Demo 目录执行：
 
 ```powershell
-cd .\grpc-engraving-demo
 .\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs --action info
+.\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs --action current
 .\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs
 .\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs --mode offset
-```
-
-使用输出的 job_id 查询或重新订阅：
-
-```powershell
-.\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs --action get --job-id <job_id>
 .\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs --action watch --job-id <job_id>
 .\.venv\Scripts\python.exe client.py --target localhost:50052 --cert-dir ../grpc-laser-java-server/certs --action cancel --job-id <job_id>
 ```
 
-如果 Java 复用 Python 的 certs，以上命令省略 `--cert-dir`。
+Java 复用 Python 的证书时，省略 `--cert-dir`。其他客户端操作、默认策略及终态文件见 [Python README](../grpc-engraving-demo/README.md)。
 
-## 5. 已实现的协议行为
+## 5. v1.2 实现行为
 
-- GetServerInfo：返回 `java-demo/0.2-simulation-only`、API、消息限制与模拟格式能力。
-- SubmitJob：同步校验；同 ID 同参数返回原作业，同 ID 不同参数返回冲突；先检查已有 ID，再检查忙碌。
-- 同时只执行一个作业，不排队。QUEUED 是接收至工作线程开始之间的短暂状态。
-- 最多 128 条内存记录，不淘汰；满后拒绝新 ID，但原 ID 仍可查询/幂等命中。不支持服务重启恢复。
-- GetJob：与推送共用作业快照；查询不增加 revision。
-- WatchJob：原子注册订阅及读取初始快照；状态变化及时发送；仅进度变化至少 1%、间隔至少 500 ms，合并最新进度，并由定时器补发。
-- 约 10 秒无其他推送时发完整快照心跳，不递增 revision。成功/失败/取消推送终态后结束流，晚订阅仅发一个终态初始快照。
-- 取消订阅仅解绑观察者，作业继续；CancelJob 接受取消后由工作线程确认 CANCELED，不能将接受响应当作已经停止真实设备。
-- 至多 32 个活跃非终态订阅，状态队列有界、进度仅存最新值，使用 gRPC isReady/onReady 处理背压。长订阅不占用长期等待线程；RPC、作业和订阅调度分别使用独立执行器。
-- 两端信任 CA，服务端强制客户端证书。所有受信任客户端共享作业 ID 命名空间，没有设备/用户级授权。
-- 服务端 keepalive 为 60 秒 / ACK 超时 20 秒，允许的客户端最小间隔 60 秒，不允许无 RPC 的持续 PING。应用心跳不代替 HTTP/2 保活。
-- 业务错误通过 Status 返回，未处理内部异常使用 gRPC INTERNAL；订阅断开不把作业改为失败。
-- 原始消息及模拟文件大小限制 1 MiB；结果也有大小检查。
+- 六个 RPC：`GetServerInfo/SubmitJob/WatchJob/GetJob/GetCurrentJob/CancelJob`；版本为 `java-demo/1.2-simulation-only` 和 API `1.2`。
+- 只保留当前作业或最近一个终态记录。相同当前 ID 忽略本次参数，直接返回原作业，即使 params 未传或无效。
+- 新 ID 先校验再检查忙碌，非终态期间拒绝新作业 `3003`；仅接受新作业后替换旧终态。旧 ID 无历史防重，查询不到返回 `3001`。
+- `QUEUED → RUNNING → READY → SUCCEEDED`。READY 先发布不可变的 `initial_result`，之后逐次发布 `[A] → [A,B]` 累计全量蛙跳。
+- 列号为 0 起始、闭区间、作业绝对列号。范围完整、升序、不重叠、不越界，只在末尾追加。失败或取消保留此前已发布的数据。
+- 进度、解析列号均可省略；若提供解析位置，不再在该范围内补插蛙跳。Demo 成功时提供末列位置，但客户端不将该可选字段强制化。
+- 订阅首条为原子取得的完整 SNAPSHOT，后续状态/启动参数/列表变化及时发送；其他更新按默认 500 ms 窗口合并，定时补发。
+- 每个订阅仅保留初始和最新完整快照，使用 `isReady/onReady` 背压，唤醒任务有界；慢订阅允许跳过中间版本，不丢累计前缀和最终状态。
+- 约 10 秒无其他发送则发完整 HEARTBEAT，不递增 revision。终态发送后结束流；晚订阅只发一个终态 SNAPSHOT。
+- 最多 32 个活跃订阅；RPC、解析、订阅调度使用独立执行器。不在作业锁内通知观察者。
+- 取消订阅不取消解析。CancelJob 只接受取消请求，最终以 CANCELED 为准，不代表设备停机。
+- 消息及模拟文件上限 1 MiB；非终态快照预留 4096 字节错误空间。超限 `FAILED/9000`，保留此前完整前缀，不截断。
+- HTTP/2 keepalive 为 60 秒 / ACK 超时 20 秒，不允许无 RPC 的持续 PING。
+- 两端信任 CA，服务端强制客户端证书。共享作业命名空间，未实现用户/设备级授权。
 
-幂等摘要是当前 Java Protobuf 参数序列化字节的 SHA-256，包含曲线与 optional 存在性，不包含服务端文件实际内容；不承诺跨协议版本的语义等价判断。同名文件改变后要发新 ID，不用旧 ID 强制重跑。
+## 6. 模拟边界
 
-## 6. 模拟与待确认边界
+两种 Demo 的缺省策略一致：未提供的可选布尔值按 false，噪点阈值按 0。双光必须明确提供 `offset_mm`，Python CLI 快捷样例补 0 仅是演示值。DPI、尺寸、rpm、编码器线数的正值校验也是 Demo 策略，不冒充已确认工艺范围。
 
-- Java 协议来自 Python Demo，**只增加 java_package / java_multiple_files / java_outer_classname 生成选项**。消息字段、编号、package 和 RPC 类型不变。
-- 当前协议仍是 `speed_rpm`，与此前 m/s 输入要求尚未统一；Java 跟随协议，不悄悄换单位。
-- 双光只用一个文件。第二文件字段仅允许空或与主文件相同。
-- 真实 DPI、尺寸、坐标边界、OFFSET 及延迟单位、列数取整、曲线格式等不在本轮求证。部分普通标量缺失与 0 无法区分。
-- 曲线只校验非空与 SHA-256，不做真实映射；加噪、noise_seed、测试步进、本地存储等参数随作业记录，不执行真实工艺或输出 CSV。
-- `server_files/demo.mock.json` 为人工样例，不是真实图像。像素尺寸、总列数、OFFSET 列数、区间均从样例读取；只演示 Advance 和线速度公式。
-- 区间暂按 0 起始含端点编写并检查升序、不重叠、不越界，不代表正式工艺语义已确认。
-- JobResult 尚无模拟标志/完整未知值表达；服务端版本及 Python 客户端警示明确其为模拟，不能直接下发 PLC。
+`server_files/demo.mock.json` 是人工数据：一次读取 JSON，再分阶段发布启动参数和确认蛙跳，不是真实图像分块解析。双光共用一个文件，总列数和 OFFSET 列数来自样例，仅 Advance 和线速度使用协议公式。支持 Unicode 直接文件名，拒绝路径、目录穿越及越界链接。
 
-## 7. 测试与本次验证状态
+曲线只校验非空和小写 SHA-256；噪点、测试步进、真实 OFFSET、曲线映射及数据保存不执行。速度按协议使用 r/min；延迟物理单位仍待工艺确认。解析成功不等于 PLC 已雕刻完成，也不是启动许可。
 
-运行 `mvn test`：测试使用临时目录证书和本机临时端口，覆盖作业/幂等/忙碌/取消、输入与曲线校验、流与终态、心跳、订阅中断后继续作业、无证书/其他 CA/不可信服务端/名称不匹配等。测试内部对流设置有限 deadline 以防挂起，这不代表生产 WatchJob 应设置短总 deadline。
+## 7. 测试
 
-最近一次验证（2026-11-30）：
-
-- 在仓库根目录执行 `mvn -o -B -f grpc-laser-java-server/pom.xml test`，使用本机已缓存依赖，未在线下载或增加依赖。
-- Maven 协议生成、主源码与测试源码编译均通过。
-- **18 个 JUnit 测试全部通过：Failures: 0，Errors: 0，Skipped: 0，BUILD SUCCESS。** 其中 GrpcIntegrationTest 为 8 个真实本机 mTLS 集成测试，JobManagerTest 为 10 个作业管理测试。
-- 仅依赖 JDK 的 TestCertificates 已真实编译并运行成功，生成的两端证书已检查签名、有效期、EKU 与私钥/证书匹配。
-- POM、模拟 JSON、协议线格式一致性与文档链接已做静态检查。
-- 已修复 TLS 初始化顺序：通过 `GrpcSslContexts.configure(SslContextBuilder..., SslProvider.JDK)` 同时配置 JDK provider 与 ALPN，避免先采用默认 provider 的协商配置、随后仅切换 provider 而残留 JDK 不支持的 `NPN_AND_ALPN`。测试清理也增加了服务启动失败时的空值保护。
-- **Java/Python 跨语言联调尚未实际执行；本轮未重新执行 `mvn package`，不代表最新可运行 JAR 已打包验证。** 需要运行 JAR 时请先执行 `mvn package`。
-
-## 8. 源码结构
-
-```text
-src/main/proto/laser_process.proto       协议及 Java 生成选项
-src/main/java/com/example/laserdemo/
-  ServerMain.java                       TLS、监听、保活与受控关闭
-  LaserService.java                     五个 RPC
-  JobManager.java                       内存作业、幂等、执行、取消和 revision
-  WatchSubscription.java                非阻塞推送、限频、心跳和背压
-  MockParser.java                       有界文件读取与人工结果构造
-  Validation.java                       参数、曲线哈希与文件名校验
-  BusinessException.java                业务状态
-  TestCertificates.java                 仅依赖 JDK 的测试身份工具
-src/test/java/com/example/laserdemo/     JUnit 作业及真实 TLS 测试
-server_files/demo.mock.json             模拟数据
+```powershell
+mvn -o test
 ```
 
-跨机器部署不在当前回环 Demo 范围内，需另行确认监听地址、SAN、网络访问、证书生命周期及任务授权策略。
+覆盖单记录替换、幂等优先级、GetCurrentJob、READY/累计列表、失败与取消保留前缀、容量、参数与曲线、背压合并、限频定时补发、心跳、真实 mTLS 与证书负例。测试的流 deadline 仅防止测试挂起，不代表正式 WatchJob 应设置短总 deadline。
+
+跨语言联调脚本（在 Python Demo 目录，先完成 Maven package）：
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe tests/java_interop.py
+```
+
+脚本用临时身份和回环端口启动 Java JAR，实际运行 Python 客户端，检查累计快照、终态保存、同 ID 无参数、记录替换、重订阅和取消。结束时关闭自己启动的 Java 进程，不触及已有服务。
+
+2026-12-02 实际验证：离线 `mvn -o -B -f grpc-laser-java-server/pom.xml package` 完成，**26 项测试全部通过（14 项作业管理、4 项订阅调度、8 项真实 mTLS 集成）**，`BUILD SUCCESS`，最新 JAR 已打包。Python 客户端到 Java 服务端的真实 mTLS 联调也通过。Shade 打包仍有模块描述及重复资源警告，不是零警告构建；跨语言脚本曾出现 gRPC 退出清理超时日志，业务断言通过且退出码为 0，尚未单独定位该日志。未新增或在线安装依赖。
+
+JDK TLS 配置保持 `GrpcSslContexts.configure(SslContextBuilder..., SslProvider.JDK)`，同时设置 provider 与 ALPN，避免残留 JDK 不支持的 NPN_AND_ALPN 配置。
+
+## 8. 源码入口
+
+- `ServerMain`：TLS、监听、保活、启动和关闭。
+- `LaserService`：六个 RPC。
+- `JobManager`：单记录、幂等、解析推进、取消与版本。
+- `WatchSubscription`：完整快照合并、限频、心跳与背压。
+- `MockParser`：有界文件读取、启动参数、逐项蛙跳确认。
+- `Validation/BusinessException`：结构校验与业务状态。
+- `TestCertificates`：仅依赖 JDK 的测试身份工具。
+
+跨机器部署需另行确认监听地址、SAN、网络访问、证书生命周期与任务授权，不直接开放所有网卡。

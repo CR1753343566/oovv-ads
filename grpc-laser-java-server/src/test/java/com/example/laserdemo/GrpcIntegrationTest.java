@@ -72,7 +72,7 @@ class GrpcIntegrationTest {
     private List<WatchJobEvent> watch(String id) {
         List<WatchJobEvent> result = new ArrayList<>();
         Iterator<WatchJobEvent> events = stub.withDeadlineAfter(5, TimeUnit.SECONDS)
-            .watchJob(GetJobRequest.newBuilder().setJobId(id).build());
+            .watchJob(WatchJobRequest.newBuilder().setJobId(id).build());
         events.forEachRemaining(result::add);
         return result;
     }
@@ -86,7 +86,12 @@ class GrpcIntegrationTest {
         assertEquals(WatchJobEventType.WATCH_JOB_EVENT_TYPE_SNAPSHOT, events.get(0).getEventType());
         GetJobReply last = events.get(events.size() - 1).getSnapshot();
         assertEquals(JobState.JOB_STATE_SUCCEEDED, last.getState());
-        assertEquals(12000, last.getResult().getTotalColumns());
+        assertEquals(12000, last.getInitialResult().getTotalColumns());
+        assertEquals(2, last.getLeapsCount());
+        assertTrue(events.stream().anyMatch(e -> e.getSnapshot().getState() == JobState.JOB_STATE_READY));
+        assertTrue(events.stream().anyMatch(e -> e.getSnapshot().getLeapsCount() == 1));
+        assertEquals("1.2", stub.getServerInfo(GetServerInfoRequest.getDefaultInstance()).getApiVersion());
+        assertEquals(request.getJobId(), stub.getCurrentJob(GetCurrentJobRequest.getDefaultInstance()).getJobId());
         long version = 0;
         for (WatchJobEvent event : events) {
             assertTrue(event.getSnapshot().getRevision() >= version);
@@ -113,7 +118,7 @@ class GrpcIntegrationTest {
         LinkedBlockingQueue<WatchJobEvent> events = new LinkedBlockingQueue<>();
         CountDownLatch done = new CountDownLatch(1);
         List<Throwable> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
-        LaserProcessGrpc.newStub(connection).watchJob(GetJobRequest.newBuilder().setJobId(request.getJobId()).build(),
+        LaserProcessGrpc.newStub(connection).watchJob(WatchJobRequest.newBuilder().setJobId(request.getJobId()).build(),
             new StreamObserver<WatchJobEvent>() {
                 public void onNext(WatchJobEvent value) { events.add(value); }
                 public void onError(Throwable error) { errors.add(error); done.countDown(); }
@@ -144,7 +149,7 @@ class GrpcIntegrationTest {
         Context.CancellableContext context = Context.current().withCancellation();
         try {
             context.run(() -> LaserProcessGrpc.newStub(connection).watchJob(
-                GetJobRequest.newBuilder().setJobId(request.getJobId()).build(), new StreamObserver<WatchJobEvent>() {
+                WatchJobRequest.newBuilder().setJobId(request.getJobId()).build(), new StreamObserver<WatchJobEvent>() {
                     public void onNext(WatchJobEvent value) { first.countDown(); }
                     public void onError(Throwable error) { }
                     public void onCompleted() { }
