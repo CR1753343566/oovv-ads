@@ -38,6 +38,14 @@ namespace oovv_ads_control.ViewModels.Pages
         private IDisposable? _statusSubscription;
 
         private bool _ready;
+        private bool _hasLiveData;
+
+        /// <summary>本次连接已收到完整版辊通知；本地缓存不能触发此标志。</summary>
+        public bool HasLiveData
+        {
+            get => _hasLiveData;
+            private set => SetField(ref _hasLiveData, value);
+        }
         private bool _enableStartCheck;
         private bool _enablePerimeterCheck;
         private bool _enableRunOutCheck;
@@ -191,6 +199,7 @@ namespace oovv_ads_control.ViewModels.Pages
                 Len.Value = value.SetLength;
                 Rpm.Value = value.SetRotateSpeed;
                 Mps.Value = value.SetLineSpeed;
+                HasLiveData = true;
 
                 // 手输值持续同步到本地运行时状态，供下次启动时垫场；AppStateService.Update 内部会
                 // 比较是不是真的变了，PLC 推送里其它字段（实测值等）的变化不会触发这里多余的落盘。
@@ -228,6 +237,7 @@ namespace oovv_ads_control.ViewModels.Pages
             _dispatcher.Invoke(() =>
             {
                 Ready = false;
+                HasLiveData = false;
 
                 Dia.Value = null;
                 Len.Value = null;

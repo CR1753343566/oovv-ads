@@ -16,22 +16,19 @@ using oovv_ads_control.Views.Dialogs;
 namespace oovv_ads_control.ViewModels.Pages
 {
     /// <summary>
-    /// 设置页：对应 Assets/设置页面_设计稿.html，符号在 PlcVariables.AdsData.SystemSet* 里登记。
-    ///
-    /// - 版本信息：纯本地只读展示。软件版本取程序集版本（真实值）；PLC/固件/HMI 版本目前没有对应的
-    ///   PLC 符号或本地数据来源，显示"—"而不是编造具体版本号，等以后有真实来源再补。
-    /// - 语言：项目目前没有做真正的多语言（Localization/ 下的 resx 都是空模板，没有任何页面接了它们），
-    ///   这里先做成纯本地的界面状态（默认中文），切 English 只弹提示、不真的换文案，避免做一半的本地化。
-    /// - 激光激活/版辊类型：整包订阅 GVL.ADSData.SystemSet，Ready=0 时整页命令置灰（同 Roll/Init 页的约定）。
-    /// - 版辊类型 黑胶/陶瓷目前还没做（同 EngraveViewModel.ModeLabel 的情况），选中只弹提示、不下发；
-    ///   只有"直雕"真正写 PLC，对应设计稿里 黑胶/陶瓷 按钮上的"待做"标签。
-    /// - 雕刻文件目录：复用 EngraveViewModel 已经在用的 AppConfig.EngraveFilesFolder，点击浏览用
-    ///   TextInputDialog（字母数字键盘）编辑路径再存盘——这是本机配置，不是 PLC 变量，不需要走 ADS。
+    /// 设置页：系统设置来自 PLC 通知；在线模式切换等待设备确认，离线仅选择本机界面。
+    /// 激光激活沿用设备 Ready 门控，版本与文件目录保持本机配置逻辑。
     /// </summary>
     public sealed class SettingsViewModel : PageViewModelBase
     {
         private readonly AdsConnectionManager _connectionManager;
         private readonly PlcVariableService _variableService;
+        private readonly EngravingModeService _modeService;
+        private readonly CancellationTokenSource _lifetime = new();
+        private TaskCompletionSource<bool>? _modeConfirmation;
+        private CylinderModuleType _requestedMode;
+        private string? _modeMessage;
+        private bool _disposed;
         private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
         private IDisposable? _statusSubscription;
 
@@ -42,10 +39,14 @@ namespace oovv_ads_control.ViewModels.Pages
         private bool _isEnglish;
         private string _engraveFilesFolder = string.Empty;
 
-        public SettingsViewModel(AdsConnectionManager connectionManager, PlcNotificationService notificationService, PlcVariableService variableService)
+        public SettingsViewModel(AdsConnectionManager connectionManager, PlcNotificationService notificationService,
+            PlcVariableService variableService, EngravingModeService modeService)
         {
             _connectionManager = connectionManager;
             _variableService = variableService;
+            _modeService = modeService;
+            _cylinderModule = modeService.Mode;
+            _modeService.Changed += OnModeChanged;
 
             EngraveFilesFolder = AppConfigService.Load().EngraveFilesFolder;
 
@@ -67,7 +68,9 @@ namespace oovv_ads_control.ViewModels.Pages
             ToggleLaser1Command = new RelayCommand(_ => _ = ToggleLaserAsync(1), _ => Ready);
             ToggleLaser2Command = new RelayCommand(_ => _ = ToggleLaserAsync(2), _ => Ready);
 
-            SetCylinderModuleCommand = new RelayCommand(module => _ = SetCylinderModuleAsync((CylinderModuleType)module!), _ => Ready);
+            SetCylinderModuleCommand = new AsyncRelayCommand(SetCylinderModuleAsync, OnModeError,
+                parameter => CanSwitchMode && parameter is CylinderModuleType module
+                    && module is CylinderModuleType.Direct or CylinderModuleType.Ceramic);
 
             BrowseEngraveFilesFolderCommand = new RelayCommand(_ => BrowseEngraveFilesFolder());
         }
@@ -86,12 +89,20 @@ namespace oovv_ads_control.ViewModels.Pages
         /// <summary>TODO：同上，HMI（本机软件）构建日期等信息暂无数据来源。</summary>
         public string HmiVersionText => "—";
 
-        /// <summary>可执行设置：0 时激光激活/版辊类型命令按钮置灰（GVL.ADSData.SystemSet.Ready）。</summary>
+        /// <summary>激光设置仍受 PLC Ready 门控，离线界面选择不依赖此值。</summary>
         public bool Ready
         {
             get => _ready;
-            private set => SetField(ref _ready, value);
+            private set
+            {
+                if (SetField(ref _ready, value))
+                    OnPropertyChanged(nameof(CanSwitchMode));
+            }
         }
+
+        public bool CanSwitchMode => !_disposed && !_modeService.IsModeSwitching && !_modeService.IsOperationActive
+            && (!_connectionManager.IsConnected || Ready);
+        public string ModeStatusText => _modeMessage ?? _modeService.ConfirmationText;
 
         public bool Laser1Active
         {
@@ -174,25 +185,82 @@ namespace oovv_ads_control.ViewModels.Pages
             }
         }
 
-        private async Task SetCylinderModuleAsync(CylinderModuleType module)
+        private async Task SetCylinderModuleAsync(object? parameter)
         {
-            // 黑胶/陶瓷界面还没做（同 EngraveViewModel.ModeLabel 的情况），先只提示、不下发，
-            // 避免把 PLC 切到一个 HMI 侧还没实现对应操作界面的模式。
-            if (module != CylinderModuleType.Direct)
+            if (parameter is not CylinderModuleType module || !CanSwitchMode)
+                return;
+            var label = module == CylinderModuleType.Ceramic ? "陶瓷" : "直雕";
+            if (!_connectionManager.IsConnected)
             {
-                ShowToast("黑胶/陶瓷界面后续更新，当前仅支持直雕");
+                _modeMessage = null;
+                _modeService.SetDeviceUnknown();
+                _modeService.SelectLocalMode(module);
+                ShowToast($"已切换本机{label}界面，未改变设备模式");
                 return;
             }
+            if (_modeService.IsDeviceModeConfirmed && _modeService.Mode == module)
+            {
+                _modeMessage = null;
+                OnPropertyChanged(nameof(ModeStatusText));
+                ShowToast($"设备已处于{label}模式");
+                return;
+            }
+            if (!ConfirmDialog.Ask(Application.Current.MainWindow,
+                $"确认将设备版辊模式切换为『{label}』？\n仅切换模式，不启动雕刻。界面将在收到 PLC 模式确认后切换。"))
+                return;
+            if (!_connectionManager.IsConnected || !CanSwitchMode)
+                throw new InvalidOperationException("连接或可执行状态已变化，请重新确认模式切换。");
 
+            _requestedMode = module;
+            var confirmation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _modeConfirmation = confirmation;
+            _modeMessage = $"正在请求{label}模式，等待 PLC 确认…";
+            _modeService.SetModeSwitching(true);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
             try
             {
-                await _variableService.WriteAsync(PlcVariables.AdsData.SystemSet.CylinderModule, module);
-                CylinderModule = module; // 乐观更新，真正确认以后续 SystemSetStatus 推送为准
+                Serilog.Log.Information("请求版辊模式切换：{Mode}", module);
+                await _variableService.WriteAsync(PlcVariables.AdsData.SystemSet.CylinderModule, module, deadline.Token);
+                // 写成功只代表请求送达，必须等整包状态通知确认；不乐观修改界面模式。
+                await confirmation.Task.WaitAsync(deadline.Token);
+                _modeMessage = null;
+                Serilog.Log.Information("版辊模式已获 PLC 确认：{Mode}", module);
+                if (!_disposed)
+                    ShowToast($"设备已确认{label}模式");
             }
             catch (Exception ex)
             {
-                ShowToast($"版辊类型写入失败：{ex.Message}");
+                _modeService.SetDeviceUnknown();
+                if (ex is OperationCanceledException)
+                    throw new InvalidOperationException("模式切换未获确认（超时、断线或退出）。设备可能已收到请求，请以重新收到的 PLC 状态为准。", ex);
+                throw;
             }
+            finally
+            {
+                _modeConfirmation = null;
+                _modeService.SetModeSwitching(false);
+            }
+        }
+
+        private void OnModeError(Exception exception)
+        {
+            if (_disposed)
+                return;
+            _modeMessage = exception.Message;
+            OnPropertyChanged(nameof(ModeStatusText));
+            ShowToast(exception.Message);
+            Serilog.Log.Warning(exception, "版辊模式切换未确认");
+        }
+
+        private void OnModeChanged(object? sender, EventArgs e)
+        {
+            if (_disposed)
+                return;
+            CylinderModule = _modeService.Mode;
+            OnPropertyChanged(nameof(CanSwitchMode));
+            OnPropertyChanged(nameof(ModeStatusText));
+            CommandManager.InvalidateRequerySuggested();
         }
 
         /// <summary>
@@ -223,32 +291,48 @@ namespace oovv_ads_control.ViewModels.Pages
         {
             var value = MemoryMarshal.Read<SystemSetStatusStruct>(data.Span);
 
-            _dispatcher.Invoke(() =>
+            _dispatcher.BeginInvoke(() =>
             {
+                if (_disposed || !_connectionManager.IsConnected)
+                    return;
                 Ready = value.Ready;
                 Laser1Active = value.EnableLaser1;
                 Laser2Active = value.EnableLaser2;
-                CylinderModule = value.CylinderModule;
+                if (_modeConfirmation == null)
+                    _modeMessage = null;
+                _modeService.ApplyDeviceMode(value.CylinderModule);
+                if (_modeConfirmation != null && value.CylinderModule == _requestedMode)
+                    _modeConfirmation.TrySetResult(true);
 
                 CommandManager.InvalidateRequerySuggested();
             });
         }
 
-        /// <summary>断线时不能停留在可能过期的旧值上，激光激活/Ready 回到"未知/不可用"（版辊类型保留最后已知值仅用于显示，命令因 Ready=false 已置灰）。</summary>
+        /// <summary>断线后保留本机模式选择，但清除设备确认和激光状态。</summary>
         private void OnDisconnected(object? sender, EventArgs e)
         {
-            _dispatcher.Invoke(() =>
+            _dispatcher.BeginInvoke(() =>
             {
+                if (_disposed)
+                    return;
                 Ready = false;
                 Laser1Active = false;
                 Laser2Active = false;
-
+                _modeConfirmation?.TrySetCanceled();
+                _modeMessage = null;
+                _modeService.SetDeviceUnknown();
+                OnPropertyChanged(nameof(CanSwitchMode));
                 CommandManager.InvalidateRequerySuggested();
             });
         }
 
         public override void Dispose()
         {
+            _disposed = true;
+            _modeService.Changed -= OnModeChanged;
+            _lifetime.Cancel();
+            _modeConfirmation?.TrySetCanceled();
+            _lifetime.Dispose();
             _statusSubscription?.Dispose();
             _statusSubscription = null;
             _connectionManager.Disconnected -= OnDisconnected;

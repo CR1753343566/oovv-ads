@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:pages="clr-namespace:oovv_ads_control.Views.Pages"
              mc:Ignorable="d">
     <!--
         对应 Assets/本机HMI原型_1024x768.html 的 pEngrave() + Assets/雕刻文件表.md（文件表格的列定义/
@@ -225,7 +226,7 @@
                     <ScrollViewer Grid.Row="1" x:Name="BodyScrollViewer"
                                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                   ScrollChanged="BodyScrollViewer_ScrollChanged">
-                        <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedRow}"
+                        <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedRow}" IsEnabled="{Binding IsEditingEnabled}"
                                  ItemContainerStyle="{StaticResource FileRowStyle}"
                                  BorderThickness="0" Background="Transparent"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -324,6 +325,29 @@
     </UserControl.Resources>
 
     <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,5">
+            <DockPanel.Style><Style TargetType="DockPanel"><Style.Triggers>
+                <MultiDataTrigger><MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsCeramicMode}" Value="True" />
+                    <Condition Binding="{Binding HasBackgroundParsing}" Value="False" />
+                </MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Collapsed" /></MultiDataTrigger>
+            </Style.Triggers></Style></DockPanel.Style>
+            <Button DockPanel.Dock="Right" Content="取消直雕解析" Command="{Binding CancelCommand}" FontSize="13"
+                    Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}"
+                    Visibility="{Binding HasBackgroundParsing, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding ModeConfirmationText}" Foreground="{StaticResource MutedBrush}" FontSize="11" />
+                <TextBlock Text="{Binding ParseStatusText}" Foreground="{StaticResource WarnBrush}" FontSize="11" TextWrapping="Wrap"
+                           Visibility="{Binding HasBackgroundParsing, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+        </DockPanel>
+        <pages:CeramicEngraveView Grid.Row="1" DataContext="{Binding Ceramic}"
+                                 Visibility="{Binding DataContext.IsCeramicMode, RelativeSource={RelativeSource AncestorType={x:Type pages:EngraveView}}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        <TextBlock Grid.Row="1" Text="当前设备模式尚无对应操作页面。请在设置中选择直雕或陶瓷，并等待设备确认。"
+                   Foreground="{StaticResource WarnBrush}" TextWrapping="Wrap" FontSize="18" VerticalAlignment="Center" HorizontalAlignment="Center"
+                   Visibility="{Binding IsUnsupportedMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <Grid Grid.Row="1" Visibility="{Binding IsDirectMode, Converter={StaticResource BooleanToVisibilityConverter}}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -499,23 +523,33 @@
         <!-- engtablemini：150 高迷你文件表 -->
         <ContentControl Grid.Row="3" Content="{Binding}" ContentTemplate="{StaticResource FileTableContentTemplate}" />
 
-        <!-- engbottom -->
-        <Grid Grid.Row="4" Margin="0,10,0,0">
-            <TextBlock Text="双光雕刻：2层一组，每文件对应不同激光" Foreground="{StaticResource MutedBrush}" FontSize="12"
-                       HorizontalAlignment="Left" VerticalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <!-- 保存：IsDirty 时按钮文案带 *、变琥珀色提醒——跟记事本标题栏的未保存提示同一个思路。
-                     开始雕刻前会先查这个状态，没保存干净直接拦下（见 EngraveViewModel.ToggleEngrave）。 -->
-                <Button Content="{Binding SaveButtonText}" Command="{Binding SaveFileTableCommand}" Margin="0,0,10,0"
-                        Background="{Binding IsDirty, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#1E2831'}"
-                        Foreground="{Binding IsDirty, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#06120C|#E6EDF3'}" />
-                <Button Content="取消" Command="{Binding CancelCommand}" Margin="0,0,10,0"
-                        Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
-                <Button Content="{Binding ToggleEngraveText}" Command="{Binding ToggleEngraveCommand}" FontWeight="Bold"
-                        Background="{Binding IsRunning, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E5484D|#3FB984'}"
-                        Foreground="{Binding IsRunning, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#FFFFFF|#06120C'}" />
-            </StackPanel>
-        </Grid>
+        <!-- 解析状态与 PLC 执行状态分开；历史结果不冒充实时设备状态。 -->
+        <StackPanel Grid.Row="4" Margin="0,8,0,0">
+            <Border Background="{StaticResource Surface2Brush}" CornerRadius="6" Padding="10,6" Margin="0,0,0,8">
+                <ScrollViewer MaxHeight="100" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="{Binding ParseStatusText}" Foreground="{StaticResource TextBrush}" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding LaserJobId, StringFormat='Job: {0}'}" Foreground="{StaticResource MutedBrush}" FontFamily="Consolas" FontSize="11" />
+                        <TextBlock Text="{Binding ParseDetailsText}" Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+            <Grid>
+                <TextBlock Text="仅解析 · 未下发 PLC" Foreground="{StaticResource WarnBrush}" FontSize="12"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{Binding SaveButtonText}" Command="{Binding SaveFileTableCommand}" MinHeight="48" Margin="0,0,8,0"
+                            Background="{Binding IsDirty, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E8A13A|#1E2831'}"
+                            Foreground="{Binding IsDirty, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#06120C|#E6EDF3'}" />
+                    <Button Content="恢复查询" Command="{Binding ResumeParsingCommand}" MinHeight="48" Margin="0,0,8,0"
+                            Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+                    <Button Content="取消解析" Command="{Binding CancelCommand}" MinHeight="48" Margin="0,0,8,0"
+                            Background="{StaticResource Surface2Brush}" Foreground="{StaticResource TextBrush}" />
+                    <Button Content="{Binding ToggleEngraveText}" Command="{Binding ToggleEngraveCommand}" MinHeight="48" FontWeight="Bold"
+                            Background="{StaticResource RunBrush}" Foreground="#06120C" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
 
         <!-- engdrawer：底部抽屉（叠在最上面），展开后显示完整文件表 + 增删行操作 -->
         <Border Grid.Row="0" Grid.RowSpan="5" VerticalAlignment="Bottom" Height="580"
@@ -553,5 +587,6 @@
                 d:Visibility="Collapsed">
             <TextBlock Text="{Binding ToastMessage}" Foreground="#06120C" FontWeight="Bold" FontSize="14" />
         </Border>
+    </Grid>
     </Grid>
 </UserControl>

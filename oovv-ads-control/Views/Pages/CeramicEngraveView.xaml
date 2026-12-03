@@ -1,0 +1,272 @@
+<UserControl x:Class="oovv_ads_control.Views.Pages.CeramicEngraveView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="clr-namespace:oovv_ads_control.Views.Pages"
+             xmlns:controls="clr-namespace:oovv_ads_control.Views.Controls"
+             FontFamily="Segoe UI" Foreground="{StaticResource TextBrush}">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="CeramicPrototypeResources.xaml" /></ResourceDictionary.MergedDictionaries>
+            <Style x:Key="LayoutTab" TargetType="Button" BasedOn="{StaticResource CerButton}">
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Style.Triggers><DataTrigger Binding="{Binding IsProcessOpen}" Value="False"><Setter Property="Background" Value="#241A12" /><Setter Property="BorderBrush" Value="{StaticResource CopperBrush}" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" /></DataTrigger></Style.Triggers>
+            </Style>
+            <Style x:Key="ProcessTab" TargetType="Button" BasedOn="{StaticResource CerButton}">
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Style.Triggers><DataTrigger Binding="{Binding IsProcessOpen}" Value="True"><Setter Property="Background" Value="#241A12" /><Setter Property="BorderBrush" Value="{StaticResource CopperBrush}" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" /></DataTrigger></Style.Triggers>
+            </Style>
+            <Style x:Key="PatternTab" TargetType="Button" BasedOn="{StaticResource CerButton}">
+                <Setter Property="Width" Value="72" /><Setter Property="Height" Value="46" /><Setter Property="Padding" Value="0" /><Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Style.Triggers><DataTrigger Binding="{Binding IsLaserTab}" Value="False"><Setter Property="Background" Value="#241A12" /><Setter Property="BorderBrush" Value="{StaticResource CopperBrush}" /><Setter Property="Foreground" Value="{StaticResource CopperHiBrush}" /></DataTrigger></Style.Triggers>
+            </Style>
+            <Style x:Key="OpticsTab" TargetType="Button" BasedOn="{StaticResource CerButton}">
+                <Setter Property="Width" Value="72" /><Setter Property="Height" Value="46" /><Setter Property="Padding" Value="0" /><Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Style.Triggers><DataTrigger Binding="{Binding IsLaserTab}" Value="True"><Setter Property="Background" Value="#241A12" /><Setter Property="BorderBrush" Value="{StaticResource CopperBrush}" /><Setter Property="Foreground" Value="{StaticResource CopperHiBrush}" /></DataTrigger></Style.Triggers>
+            </Style>
+            <Style TargetType="DataGridColumnHeader">
+                <Setter Property="Height" Value="25" /><Setter Property="Padding" Value="6,4" /><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Normal" />
+                <Setter Property="Background" Value="{StaticResource Surface2Brush}" /><Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="BorderBrush" Value="{StaticResource LineBrush}" /><Setter Property="BorderThickness" Value="0,0,1,1" />
+            </Style>
+            <Style TargetType="DataGridCell">
+                <Setter Property="BorderThickness" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" /><Setter Property="VerticalContentAlignment" Value="Center" />
+                <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="Transparent" /></Trigger></Style.Triggers>
+            </Style>
+            <Style TargetType="DataGridRow">
+                <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#20303E" /></Trigger></Style.Triggers>
+            </Style>
+            <Style x:Key="TableText" TargetType="TextBlock">
+                <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="FontSize" Value="12" />
+            </Style>
+            <ContextMenu x:Key="WorkspaceMenu" x:Shared="False" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}">
+                <MenuItem Header="保存布局" Command="{Binding SaveWorkspaceCommand}" Height="48" />
+                <MenuItem Header="增加雕刻行" Command="{Binding AddRowCommand}" Height="48" />
+                <MenuItem Header="删除选中行" Command="{Binding DeleteRowCommand}" Height="48" />
+                <Separator />
+                <MenuItem Header="新建工艺" Command="{Binding NewProcessCommand}" Height="48" />
+                <MenuItem Header="重新加载本机工作区" Command="{Binding ReloadCommand}" Height="48" />
+            </ContextMenu>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- 主窗口标题比 HTML 页头少 8px；只在陶瓷分支补齐，不改变其它页面。 -->
+    <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions><RowDefinition Height="44" /><RowDefinition Height="8" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                        Visibility="{Binding IsProcessOpen, Converter={StaticResource InverseBooleanToVisibilityConverter}}" ToolTip="{Binding RollSourceText}">
+                <CheckBox Style="{StaticResource CerCheck}" IsChecked="{Binding AutoRoll}" IsEnabled="{Binding IsReady}" Margin="0,0,8,0" />
+                <TextBlock Text="自动调用「版辊尺寸」数据（粉色）" FontSize="12" Foreground="{StaticResource PinkBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource LayoutTab}" Command="{Binding ShowLayoutCommand}" Margin="0,0,8,0">
+                    <TextBlock><Run Text="版辊类型：" /><Run Text="陶瓷" Foreground="{StaticResource CopperHiBrush}" FontWeight="Bold" /></TextBlock>
+                </Button>
+                <Button Style="{StaticResource ProcessTab}" Content="⬡ 工艺设定" Command="{Binding ShowProcessCommand}" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- cerStage：原型 SVG 坐标原样保留；输入气泡叠在对应尺寸线上。 -->
+        <Grid Grid.Row="2" Visibility="{Binding IsProcessOpen, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+            <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="8" /><RowDefinition Height="Auto" /><RowDefinition Height="8" /><RowDefinition Height="56" /></Grid.RowDefinitions>
+            <Border Style="{StaticResource CerStage}" IsEnabled="{Binding IsReady}">
+                <Viewbox Stretch="Uniform">
+                    <Canvas Width="900" Height="400">
+                        <controls:CeramicPrototypeScene Width="900" Height="400" FullCircle="{Binding SelectedRow.FullCircle}" Pattern="{Binding SelectedRow.Pattern}" HasError="{Binding SelectedRow.HasRangeError}" />
+                        <TextBlock Canvas.Left="38" Canvas.Top="59" Width="44" Text="激光" TextAlignment="Center" Foreground="{StaticResource CopperHiBrush}" FontSize="13" />
+                        <Button Canvas.Left="114" Canvas.Top="119" Width="100" Style="{StaticResource CerBubbleX}" DataContext="{Binding SelectedRow.X}" />
+                        <Button Canvas.Left="504" Canvas.Top="153" Width="96" Style="{StaticResource CerBubbleY}" DataContext="{Binding SelectedRow.Y}" />
+                        <Button Canvas.Left="236" Width="92" DataContext="{Binding SelectedRow.Height}">
+                            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CerBubbleY}">
+                                <Setter Property="Canvas.Top" Value="213" />
+                                <Style.Triggers><DataTrigger Binding="{Binding DataContext.SelectedRow.FullCircle, RelativeSource={RelativeSource AncestorType={x:Type pages:CeramicEngraveView}}}" Value="True"><Setter Property="Canvas.Top" Value="216" /></DataTrigger></Style.Triggers>
+                            </Style></Button.Style>
+                        </Button>
+                        <Button Canvas.Left="377" Width="96" DataContext="{Binding SelectedRow.Width}">
+                            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CerBubbleX}">
+                                <Setter Property="Canvas.Top" Value="278" />
+                                <Style.Triggers><DataTrigger Binding="{Binding DataContext.SelectedRow.FullCircle, RelativeSource={RelativeSource AncestorType={x:Type pages:CeramicEngraveView}}}" Value="True"><Setter Property="Canvas.Top" Value="274" /></DataTrigger></Style.Triggers>
+                            </Style></Button.Style>
+                        </Button>
+                        <Button Canvas.Left="401" Canvas.Top="349" Width="128" Style="{StaticResource CerRollLabel}" DataContext="{Binding RollLength}" />
+                        <Button Canvas.Left="548" Canvas.Top="236" Width="128" Style="{StaticResource CerRollLabel}" DataContext="{Binding RollCircumference}" />
+                        <Button Canvas.Left="4" Canvas.Top="200" Width="140" Style="{StaticResource CerRollLabel}" DataContext="{Binding RollSpeed}" />
+                        <Button Canvas.Left="4" Canvas.Top="244" Width="140" Style="{StaticResource CerRollLabel}" DataContext="{Binding RollRpm}" />
+                    </Canvas>
+                </Viewbox>
+            </Border>
+            <Border Grid.Row="2" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True" MaxHeight="160">
+                <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" IsEnabled="{Binding IsReady}" AutoGenerateColumns="False"
+                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeRows="False" CanUserResizeColumns="False"
+                          IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" RowHeight="32" MinHeight="57"
+                          Background="Transparent" BorderThickness="0" FontSize="12" GridLinesVisibility="All"
+                          HorizontalGridLinesBrush="{StaticResource LineBrush}" VerticalGridLinesBrush="{StaticResource LineBrush}"
+                          ScrollViewer.PanningMode="Both" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="26" ElementStyle="{StaticResource TableText}" />
+                        <DataGridTemplateColumn Header="工艺名称" Width="*" MinWidth="150"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                            <Button Style="{StaticResource CerButton}" Height="30" Padding="6,4" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch"
+                                    Command="{Binding DataContext.SelectRowProcessCommand, RelativeSource={RelativeSource AncestorType={x:Type pages:CeramicEngraveView}}}" CommandParameter="{Binding}" ToolTip="{Binding ProcessName}">
+                                <DockPanel><TextBlock DockPanel.Dock="Right" Text=" ▾" Foreground="{StaticResource CopperHiBrush}" FontSize="12" /><TextBlock Text="{Binding ProcessName}" Foreground="{StaticResource CopperHiBrush}" FontSize="12" TextTrimming="CharacterEllipsis" /></DockPanel>
+                            </Button>
+                        </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTextColumn Header="激光功率" Binding="{Binding PowerText}" Width="76" ElementStyle="{StaticResource TableText}" />
+                        <DataGridTemplateColumn Header="X" Width="60"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource CerCellX}" DataContext="{Binding X}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Y" Width="60"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource CerCellY}" DataContext="{Binding Y}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="焦距值" Width="66"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource CerCellValue}" DataContext="{Binding Focus}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="雕宽" Width="60"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource CerCellX}" DataContext="{Binding Width}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="雕高" Width="60"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{StaticResource CerCellY}" DataContext="{Binding Height}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="整圈雕刻" Width="68"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox Style="{StaticResource CerCheck}" IsChecked="{Binding FullCircle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="螺旋雕刻" Width="68"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox Style="{StaticResource CerCheck}" IsChecked="{Binding Spiral, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+            <Grid Grid.Row="4">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="10" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="10" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Button Height="56" Style="{StaticResource CerButton}" Padding="14,8" Background="{StaticResource SurfaceBrush}" HorizontalContentAlignment="Stretch"
+                        Click="OnWorkspaceMenuClick" ContextMenu="{StaticResource WorkspaceMenu}" ToolTip="点击打开保存布局、增删行和重新加载菜单">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding PrototypeStatusText}" ToolTip="{Binding StatusText}" Foreground="{StaticResource MutedBrush}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="2" Style="{StaticResource CerButton}" Height="56" Content="取消" Command="{Binding CancelCommand}" />
+                <Button Grid.Column="4" Style="{StaticResource CerButton}" Height="56" Content="▶ 开始雕刻" Command="{Binding ValidateStartCommand}" Background="{StaticResource RunBrush}" BorderThickness="0" Foreground="#06120C" FontWeight="Bold" />
+            </Grid>
+        </Grid>
+
+        <!-- cerProcess：图标页签 + 224px 参数栏 + 原型光路 + 96px 操作栏。 -->
+        <Grid Grid.Row="2" Visibility="{Binding IsProcessOpen, Converter={StaticResource BooleanToVisibilityConverter}}" IsEnabled="{Binding IsReady}">
+            <Grid.RowDefinitions><RowDefinition Height="46" /><RowDefinition Height="8" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource PatternTab}" Command="{Binding ShowPatternCommand}" ToolTip="图案" Margin="0,0,6,0">
+                    <controls:CeramicPrototypeIcon Kind="Pattern" Pattern="{Binding Editor.Pattern}" Width="34" Height="29" Ink="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+                <Button Style="{StaticResource OpticsTab}" Command="{Binding ShowLaserCommand}" ToolTip="光路激光">
+                    <controls:CeramicPrototypeIcon Kind="Optics" Width="36" Height="26" Ink="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+            </StackPanel>
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="10" /><ColumnDefinition Width="96" /></Grid.ColumnDefinitions>
+                <Grid Visibility="{Binding IsLaserTab, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="224" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <Border Style="{StaticResource CerPanel}" Margin="0,0,0,10">
+                            <ComboBox ItemsSource="{Binding PatternChoices}" SelectedValuePath="Value" SelectedValue="{Binding Editor.Pattern, Mode=TwoWay}" Style="{StaticResource CerPatternCombo}" />
+                        </Border>
+                        <Border Style="{StaticResource CerPanel}">
+                            <Grid>
+                                <Grid Visibility="{Binding Editor.IsTwoDimensional, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="6" /><ColumnDefinition Width="26" /></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,14"><Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <controls:CeramicPrototypeIcon Kind="ResolutionX" Width="36" Height="36" Ink="{StaticResource CopperHiBrush}" />
+                                            <StackPanel Grid.Column="2"><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiX}" Margin="0,0,0,6" /><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiXLpcm}" /></StackPanel>
+                                        </Grid>
+                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <controls:CeramicPrototypeIcon Kind="ResolutionY" Width="36" Height="36" Ink="{StaticResource CopperHiBrush}" />
+                                            <StackPanel Grid.Column="2"><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiY}" Margin="0,0,0,6" /><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiYLpcm}" /></StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="2" IsChecked="{Binding Editor.LinkResolution}" ToolTip="X/Y 联动" Width="26" Height="146" Cursor="Hand">
+                                        <CheckBox.Template><ControlTemplate TargetType="CheckBox">
+                                            <controls:CeramicPrototypeIcon Kind="Chain" Linked="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}" Ink="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToBrushConverter}, ConverterParameter='#E3A672|#7D8B99'}" />
+                                        </ControlTemplate></CheckBox.Template>
+                                    </CheckBox>
+                                </Grid>
+                                <StackPanel Visibility="{Binding Editor.IsLine, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="rx" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" />
+                                        <StackPanel Grid.Column="2"><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiX}" Margin="0,0,0,6" /><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiXLpcm}" /></StackPanel>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="ang" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" /><Button Grid.Column="2" Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.LineAngle}" />
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="wob" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" /><Button Grid.Column="2" Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.Wobble}" />
+                                    </Grid>
+                                    <DockPanel><CheckBox DockPanel.Dock="Right" Style="{StaticResource CerCheck}" IsChecked="{Binding Editor.CrossLines}" Margin="0,0,6,0" ToolTip="交叉线" /><controls:CeramicPrototypeIcon Kind="crs" Width="46" Height="38" HorizontalAlignment="Left" Ink="{StaticResource CopperHiBrush}" /></DockPanel>
+                                </StackPanel>
+                                <StackPanel Visibility="{Binding Editor.IsWave, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="wvr" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" />
+                                        <StackPanel Grid.Column="2"><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiX}" Margin="0,0,0,6" /><Button Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.DpiXLpcm}" /></StackPanel>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="amp" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" /><Button Grid.Column="2" Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.WaveAmplitude}" />
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="len" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" /><Button Grid.Column="2" Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.WaveLength}" />
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="stp" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" /><Button Grid.Column="2" Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.WaveStep}" />
+                                    </Grid>
+                                    <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <controls:CeramicPrototypeIcon Kind="wob" Width="42" Height="35" Ink="{StaticResource CopperHiBrush}" /><Button Grid.Column="2" Style="{StaticResource CerSmallValue}" DataContext="{Binding Editor.WaveWobble}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                    <Border Grid.Column="2" Style="{StaticResource CerStage}" Padding="10,8">
+                        <Grid><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="44" /></Grid.RowDefinitions>
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" ToolTip="{Binding Editor.DraftLabel}"><Run Text="文件名：" /><Run Text="{Binding Editor.Name, Mode=OneWay}" Foreground="{StaticResource CopperHiBrush}" FontFamily="Consolas" FontSize="13" FontWeight="Bold" /></TextBlock>
+                            <Viewbox Grid.Row="1" Stretch="Uniform">
+                                <Canvas Width="580" Height="410">
+                                    <controls:CeramicPrototypeScene Width="580" Height="410" IsProcess="True" DualBeam="{Binding Editor.IsDualBeam}" />
+                                    <TextBlock Canvas.Left="24" Canvas.Top="73" Width="44" Text="激光" TextAlignment="Center" Foreground="{StaticResource CopperHiBrush}" FontSize="13" />
+                                    <Button Canvas.Left="8" Canvas.Top="96" Width="78" Height="42" Style="{StaticResource CerBubble}" DataContext="{Binding Editor.Power}" Tag="True" />
+                                    <Button Canvas.Left="120" Canvas.Top="66" Width="92" Height="42" Style="{StaticResource CerBubble}" DataContext="{Binding Editor.Magnification}" Tag="True" />
+                                    <Button Canvas.Left="8" Canvas.Top="276" Width="128" Height="42" Style="{StaticResource CerBubble}" DataContext="{Binding Editor.Focus}" Tag="True" />
+                                    <Button Canvas.Left="205" Canvas.Top="344" Width="170" Height="42" Style="{StaticResource CerBubble}" DataContext="{Binding Editor.Speed}" Tag="True" />
+                                </Canvas>
+                            </Viewbox>
+                            <DockPanel Grid.Row="2" LastChildFill="True">
+                                <TextBlock DockPanel.Dock="Left" Text="工艺模式" Foreground="{StaticResource MutedBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <ComboBox DockPanel.Dock="Left" ItemsSource="{Binding BeamChoices}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Editor.BeamMode, Mode=TwoWay}" Style="{StaticResource DarkComboBoxStyle}" MinHeight="0" Height="44" MinWidth="150" MaxWidth="230" FontSize="13" Margin="0,0,10,0" />
+                                <TextBlock Text="{Binding Editor.BeamDescription}" Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- 四通道：原型图标表头、六个数值列、垂直居中的通道组。 -->
+                <Border Style="{StaticResource CerStage}" Padding="14" Visibility="{Binding IsLaserTab, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="80" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <UniformGrid Grid.Column="1" Columns="6">
+                                <StackPanel><controls:CeramicPrototypeIcon Kind="pw" Width="30" Height="25" Ink="{StaticResource MutedBrush}" /><TextBlock Text="功率" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" /></StackPanel>
+                                <StackPanel><controls:CeramicPrototypeIcon Kind="pitch" Width="30" Height="25" Ink="{StaticResource MutedBrush}" /><TextBlock Text="间距" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" /></StackPanel>
+                                <StackPanel><controls:CeramicPrototypeIcon Kind="oy" Width="30" Height="25" Ink="{StaticResource MutedBrush}" /><TextBlock Text="Y偏移" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" /></StackPanel>
+                                <StackPanel><controls:CeramicPrototypeIcon Kind="ox" Width="30" Height="25" Ink="{StaticResource MutedBrush}" /><TextBlock Text="X偏移" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" /></StackPanel>
+                                <StackPanel><controls:CeramicPrototypeIcon Kind="pulse" Width="30" Height="25" Ink="{StaticResource MutedBrush}" /><TextBlock Text="脉冲" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" /></StackPanel>
+                                <StackPanel><controls:CeramicPrototypeIcon Kind="mhz" Width="30" Height="25" Ink="{StaticResource MutedBrush}" /><TextBlock Text="频率" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" /></StackPanel>
+                            </UniformGrid>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Editor.Channels}"><ItemsControl.ItemTemplate><DataTemplate>
+                            <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="8" /><ColumnDefinition Width="36" /><ColumnDefinition Width="8" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Number}" FontSize="22" FontWeight="Bold" Foreground="{StaticResource CopperHiBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="2" Style="{StaticResource CerCheck}" IsChecked="{Binding Enabled}" HorizontalAlignment="Left" />
+                                <ItemsControl Grid.Column="4" ItemsSource="{Binding Fields}" Margin="-4,0">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate><DataTemplate><Button Style="{StaticResource CerChannelValue}" Margin="4,0" /></DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition Height="60" /><RowDefinition Height="10" /><RowDefinition Height="60" /><RowDefinition Height="*" /><RowDefinition Height="60" /><RowDefinition Height="10" /><RowDefinition Height="60" /></Grid.RowDefinitions>
+                    <Button Style="{StaticResource CerAction}" Content="📂 打开" Command="{Binding OpenProcessCommand}" />
+                    <Button Grid.Row="2" Style="{StaticResource CerAction}" Content="💾 保存" Command="{Binding SaveProcessCommand}" />
+                    <Button Grid.Row="4" Style="{StaticResource CerAction}" Content="✓ 确认" Command="{Binding ApplyProcessCommand}" Background="{StaticResource RunBrush}" Foreground="#06120C" FontWeight="Bold" BorderThickness="0" />
+                    <Button Grid.Row="6" Style="{StaticResource CerAction}" Content="✕ 关闭" Command="{Binding ShowLayoutCommand}" />
+                </Grid>
+            </Grid>
+        </Grid>
+        <Border Grid.RowSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,68" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource CopperBrush}" BorderThickness="1" CornerRadius="10" Padding="18,12"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BooleanToVisibilityConverter}}" MaxWidth="700">
+            <TextBlock Text="{Binding ToastMessage}" Foreground="{StaticResource TextBrush}" FontSize="13" TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</UserControl>

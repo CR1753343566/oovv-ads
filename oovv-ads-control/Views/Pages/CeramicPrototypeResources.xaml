@@ -1,0 +1,178 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:pages="clr-namespace:oovv_ads_control.Views.Pages"
+                    xmlns:controls="clr-namespace:oovv_ads_control.Views.Controls"
+                    xmlns:cer="clr-namespace:oovv_ads_control.Models.Ceramic">
+    <!-- 尺寸、配色、圆角对应原型 CSS；不继承全局控件的额外留白。 -->
+    <RadialGradientBrush x:Key="CerStageBackground" Center="0.5,0.2" GradientOrigin="0.5,0.2" RadiusX="1.2" RadiusY="1.2">
+        <GradientStop Color="#182029" Offset="0" /><GradientStop Color="#10161C" Offset="1" />
+    </RadialGradientBrush>
+    <Style x:Key="CerPanel" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" /><Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="12" />
+    </Style>
+    <Style x:Key="CerStage" TargetType="Border" BasedOn="{StaticResource CerPanel}">
+        <Setter Property="Background" Value="{StaticResource CerStageBackground}" /><Setter Property="Padding" Value="0" />
+    </Style>
+    <Style x:Key="CerButton" TargetType="Button">
+        <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Height" Value="44" />
+        <Setter Property="Padding" Value="18,8" /><Setter Property="FontSize" Value="14" /><Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Background" Value="{StaticResource Surface2Brush}" /><Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9">
+                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.45" /></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource CopperBrush}" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerAction" TargetType="Button" BasedOn="{StaticResource CerButton}">
+        <Setter Property="Height" Value="60" /><Setter Property="Padding" Value="8" />
+    </Style>
+    <Style x:Key="CerInput" TargetType="Button" BasedOn="{StaticResource CerButton}">
+        <Setter Property="Command" Value="{Binding DataContext.EditNumberCommand, RelativeSource={RelativeSource AncestorType={x:Type pages:CeramicEngraveView}}}" />
+        <Setter Property="CommandParameter" Value="{Binding}" /><Setter Property="Content" Value="{Binding}" />
+        <Setter Property="IsEnabled" Value="{Binding CanEdit, FallbackValue=False}" />
+        <Setter Property="ToolTip" Value="{Binding Label}" />
+    </Style>
+    <Style x:Key="CerBubble" TargetType="Button" BasedOn="{StaticResource CerInput}">
+        <Setter Property="Height" Value="38" /><Setter Property="Padding" Value="4,2" /><Setter Property="Background" Value="#DB141A20" />
+        <Setter Property="BorderBrush" Value="{StaticResource CopperLoBrush}" /><Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+            <StackPanel>
+                <TextBlock Text="{Binding Label}" FontSize="10" LineHeight="10" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
+                <TextBlock FontFamily="Consolas" FontSize="13" HorizontalAlignment="Center"><Run Text="{Binding ValueText, Mode=OneWay}" FontWeight="Bold" /><Run Text=" " /><Run Text="{Binding Unit, Mode=OneWay}" /></TextBlock>
+            </StackPanel>
+        </DataTemplate></Setter.Value></Setter>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                <Grid>
+                    <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Ellipse x:Name="RequiredDot" Width="5" Height="5" Fill="{StaticResource FaultBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,5,0" Visibility="Collapsed" />
+                </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="Tag" Value="True"><Setter TargetName="RequiredDot" Property="Visibility" Value="Visible" /></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.55" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerRollLabel" TargetType="Button" BasedOn="{StaticResource CerInput}">
+        <Setter Property="Height" Value="34" /><Setter Property="Padding" Value="6,3" /><Setter Property="Background" Value="#C70A0806" />
+        <Setter Property="BorderBrush" Value="{StaticResource PinkBrush}" />
+        <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock Text="{Binding Label}" Foreground="#F3C3DA" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Text="{Binding DisplayText}" Foreground="{StaticResource PinkBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas" VerticalAlignment="Center" />
+            </StackPanel>
+        </DataTemplate></Setter.Value></Setter>
+        <!-- 自动来源只读但不褪色，原型的粉色数据标签保持清晰。 -->
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerSmallValue" TargetType="Button" BasedOn="{StaticResource CerInput}">
+        <Setter Property="Height" Value="30" /><Setter Property="Padding" Value="6,0" /><Setter Property="HorizontalContentAlignment" Value="Right" />
+        <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+            <TextBlock Text="{Binding DisplayText}" FontFamily="Consolas" FontSize="12" />
+        </DataTemplate></Setter.Value></Setter>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.45" /></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerCellValue" TargetType="Button" BasedOn="{StaticResource CerInput}">
+        <Setter Property="Height" Value="30" /><Setter Property="Padding" Value="6,4" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+        <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding ValueText}" FontFamily="Consolas" FontSize="12" TextTrimming="CharacterEllipsis" /></DataTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerBubbleX" TargetType="Button" BasedOn="{StaticResource CerBubble}">
+        <Style.Triggers><DataTrigger Binding="{Binding DataContext.SelectedRow.HasHorizontalRangeError, RelativeSource={RelativeSource AncestorType={x:Type pages:CeramicEngraveView}}}" Value="True">
+            <Setter Property="BorderBrush" Value="{StaticResource FaultBrush}" /><Setter Property="Foreground" Value="{StaticResource FaultBrush}" />
+        </DataTrigger></Style.Triggers>
+    </Style>
+    <Style x:Key="CerCellX" TargetType="Button" BasedOn="{StaticResource CerCellValue}">
+        <Style.Triggers><DataTrigger Binding="{Binding DataContext.HasHorizontalRangeError, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+            <Setter Property="BorderBrush" Value="{StaticResource FaultBrush}" /><Setter Property="Foreground" Value="{StaticResource FaultBrush}" />
+        </DataTrigger></Style.Triggers>
+    </Style>
+    <Style x:Key="CerBubbleY" TargetType="Button" BasedOn="{StaticResource CerBubble}">
+        <Style.Triggers><DataTrigger Binding="{Binding DataContext.SelectedRow.HasVerticalRangeError, RelativeSource={RelativeSource AncestorType={x:Type pages:CeramicEngraveView}}}" Value="True">
+            <Setter Property="BorderBrush" Value="{StaticResource FaultBrush}" /><Setter Property="Foreground" Value="{StaticResource FaultBrush}" />
+        </DataTrigger></Style.Triggers>
+    </Style>
+    <Style x:Key="CerCellY" TargetType="Button" BasedOn="{StaticResource CerCellValue}">
+        <Style.Triggers><DataTrigger Binding="{Binding DataContext.HasVerticalRangeError, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+            <Setter Property="BorderBrush" Value="{StaticResource FaultBrush}" /><Setter Property="Foreground" Value="{StaticResource FaultBrush}" />
+        </DataTrigger></Style.Triggers>
+    </Style>
+    <Style x:Key="CerChannelValue" TargetType="Button" BasedOn="{StaticResource CerInput}">
+        <Setter Property="Height" Value="60" /><Setter Property="Padding" Value="10,4" /><Setter Property="HorizontalContentAlignment" Value="Right" />
+        <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+            <TextBlock FontFamily="Consolas" FontSize="15"><Run Text="{Binding ValueText, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding Unit, Mode=OneWay}" FontSize="11" Foreground="{StaticResource MutedBrush}" /></TextBlock>
+        </DataTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerCheck" TargetType="CheckBox">
+        <Setter Property="Width" Value="22" /><Setter Property="Height" Value="22" /><Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="Cursor" Value="Hand" /><Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Frame" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="5">
+                <TextBlock x:Name="Tick" Text="✓" Foreground="{StaticResource RunBrush}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource RunBrush}" /><Setter TargetName="Tick" Property="Visibility" Value="Visible" /></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <DataTemplate x:Key="CerPatternOption">
+        <StackPanel Orientation="Horizontal" ToolTip="{Binding Label}">
+            <controls:CeramicPrototypeIcon Kind="Pattern" Pattern="{Binding Value}" Width="36" Height="31" Ink="{StaticResource CopperHiBrush}" />
+            <TextBlock FontFamily="Consolas" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
+                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Text" Value="" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Value}" Value="{x:Static cer:CeramicPattern.Hex60}"><Setter Property="Text" Value="60" /></DataTrigger>
+                        <DataTrigger Binding="{Binding Value}" Value="{x:Static cer:CeramicPattern.Hex30}"><Setter Property="Text" Value="30" /></DataTrigger>
+                    </Style.Triggers>
+                </Style></TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </DataTemplate>
+    <Style x:Key="CerPatternItem" TargetType="ComboBoxItem">
+        <Setter Property="MinHeight" Value="46" /><Setter Property="Padding" Value="10,4" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Frame" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter /></Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="#241A12" /></Trigger>
+                <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Frame" Property="Background" Value="{StaticResource Surface2Brush}" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CerPatternCombo" TargetType="ComboBox">
+        <Setter Property="Height" Value="46" /><Setter Property="MinHeight" Value="0" /><Setter Property="ItemTemplate" Value="{StaticResource CerPatternOption}" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource CerPatternItem}" /><Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+            <Grid>
+                <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                    <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                        <Border Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="8" />
+                    </ControlTemplate></ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter Margin="12,4,30,4" IsHitTestVisible="False" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+                <TextBlock Text="▾" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False" />
+                <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
+                    <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource CopperBrush}" BorderThickness="1" CornerRadius="8" Padding="4">
+                        <ScrollViewer MaxHeight="300" PanningMode="VerticalOnly"><ItemsPresenter /></ScrollViewer>
+                    </Border>
+                </Popup>
+            </Grid>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+</ResourceDictionary>

@@ -16,6 +16,8 @@ using oovv_ads_control.Config;
 using oovv_ads_control.Models;
 using oovv_ads_control.Models.AdsData;
 using oovv_ads_control.Services;
+using oovv_ads_control.Services.LaserProcessing;
+using oovv_ads_control.Models.Engraving;
 using oovv_ads_control.ViewModels.Dialogs;
 using oovv_ads_control.Views.Dialogs;
 
@@ -42,13 +44,19 @@ namespace oovv_ads_control.ViewModels.Pages
     /// 内存里的 Files 是"临时修改"，点"保存"按钮才会写成 state 目录下 engrave-files.json 这份
     /// "最终保存"版本（EngraveFileTableService）。IsDirty 跟踪两者是否一致，跟记事本标题栏的
     /// 未保存提示是同一个思路——任何行的编辑/增删都会置脏，只有保存成功才清掉；没保存干净就不允许
-    /// 点"开始雕刻"（ToggleEngrave 先查 IsDirty，再查 R1-R7 校验）。
+    /// 点"开始雕刻"（StartEngravingAsync 先查 IsDirty，再校验当前单元）。
     /// </summary>
     public sealed class EngraveViewModel : PageViewModelBase
     {
         private static readonly ILogger Logger = Log.ForContext<EngraveViewModel>();
 
         private readonly AdsConnectionManager _connectionManager;
+        private readonly EngravingWorkflowService _laserWorkflow;
+        private readonly EngravingModeService _modeService;
+        private bool _disposed;
+        private string _parseStatusText = "未开始解析；未下发 PLC";
+        private string _parseDetailsText = "双光共用同一文件，仅两路激光参数不同。";
+        private string _laserJobId = string.Empty;
 
         // 三个整包订阅各自的"最新一份"缓冲 + 统一的限流刷新（跟 InitViewModel 同一套做法）：
         // ADS 回调线程只往缓冲里放，UI 线程按固定节奏取——激光功率/频率/脉宽是真实遥测，
@@ -74,9 +82,16 @@ namespace oovv_ads_control.ViewModels.Pages
         private bool _isSyncingRows;
         private bool _isDirty;
 
-        public EngraveViewModel(AdsConnectionManager connectionManager, PlcNotificationService notificationService, PlcVariableService variableService)
+        public EngraveViewModel(AdsConnectionManager connectionManager, PlcNotificationService notificationService,
+            PlcVariableService variableService, EngravingWorkflowService laserWorkflow,
+            EngravingModeService modeService, CeramicEngraveViewModel ceramic)
         {
             _connectionManager = connectionManager;
+            _laserWorkflow = laserWorkflow;
+            _modeService = modeService;
+            Ceramic = ceramic;
+            _modeService.Changed += OnModeChanged;
+            _laserWorkflow.StatusChanged += OnLaserStatusChanged;
 
             // 激光1/2 的功率/频率/脉宽是 GVL.ADSData.CarveItem 里的只读遥测（ActualPowerLaser1 等），
             // 由下面的整包订阅刷新，界面上只展示不可编辑。IsActive 只管图标发光颜色，变量表里暂时
@@ -133,10 +148,11 @@ namespace oovv_ads_control.ViewModels.Pages
 
             ToggleDrawerCommand = new RelayCommand(_ => IsDrawerOpen = !IsDrawerOpen);
 
-            AddRowCommand = new RelayCommand(_ => AddRow(pause: false));
-            AddPauseRowCommand = new RelayCommand(_ => AddRow(pause: true));
-            DeleteRowCommand = new RelayCommand(_ => DeleteRow(), _ => SelectedRow != null);
-            CancelCommand = new RelayCommand(_ => ShowToast("已取消"));
+            AddRowCommand = new RelayCommand(_ => AddRow(pause: false), _ => IsEditingEnabled);
+            AddPauseRowCommand = new RelayCommand(_ => AddRow(pause: true), _ => IsEditingEnabled);
+            DeleteRowCommand = new RelayCommand(_ => DeleteRow(), _ => IsEditingEnabled && SelectedRow != null);
+            CancelCommand = new AsyncRelayCommand(CancelParsingAsync, HandleLaserError,
+                () => IsRunning && !string.IsNullOrEmpty(LaserJobId));
 
             EditFileNameCommand = new RelayCommand(row => EditFileName((EngraveFileRow)row!));
             EditXCommand = new RelayCommand(row => EditNumericField((EngraveFileRow)row!, "起雕 X", "mm", r => r.X, (r, v) => r.X = v));
@@ -148,14 +164,37 @@ namespace oovv_ads_control.ViewModels.Pages
 
             EditPriorityLaserParamsCommand = new RelayCommand(row => EditPriorityLaserParams((EngraveFileRow)row!));
 
-            SaveFileTableCommand = new RelayCommand(_ => SaveFileTable());
-            ToggleEngraveCommand = new RelayCommand(_ => ToggleEngrave());
+            SaveFileTableCommand = new RelayCommand(_ => SaveFileTable(), _ => IsEditingEnabled);
+            ToggleEngraveCommand = new AsyncRelayCommand(StartEngravingAsync, HandleLaserError,
+                () => IsDirectMode && !_modeService.IsModeSwitching && !IsRunning && SelectedRow != null);
+            ResumeParsingCommand = new AsyncRelayCommand(_laserWorkflow.ResumeAsync, HandleLaserError,
+                () => IsDirectMode && !_modeService.IsModeSwitching && !IsRunning);
+            SelectedRow = Files.FirstOrDefault();
+            ApplyLaserStatus(_laserWorkflow.Current);
         }
 
         public override string Title => "雕刻";
 
-        // TODO：只读展示，原型里这一版没有再提供切换模式的界面（跟设置页的模式选择是两套互不同步的状态）
-        public string ModeLabel => "直雕";
+        /// <summary>陶瓷分支独立维护工艺和布局，不共享直雕文件表。</summary>
+        public CeramicEngraveViewModel Ceramic { get; }
+        public bool IsDirectMode => _modeService.Mode == CylinderModuleType.Direct;
+        public bool IsCeramicMode => _modeService.Mode == CylinderModuleType.Ceramic;
+        public bool IsUnsupportedMode => !IsDirectMode && !IsCeramicMode;
+        public bool HasBackgroundParsing => IsRunning && !IsDirectMode;
+        public string ModeLabel => IsDirectMode ? "直雕" : IsCeramicMode ? "陶瓷" : "未支持的设备模式";
+        public string ModeConfirmationText => _modeService.ConfirmationText;
+
+        private void OnModeChanged(object? sender, EventArgs e)
+        {
+            OnPropertyChanged(nameof(IsDirectMode));
+            OnPropertyChanged(nameof(IsCeramicMode));
+            OnPropertyChanged(nameof(IsUnsupportedMode));
+            OnPropertyChanged(nameof(HasBackgroundParsing));
+            OnPropertyChanged(nameof(ModeLabel));
+            OnPropertyChanged(nameof(ModeConfirmationText));
+            OnPropertyChanged(nameof(IsEditingEnabled));
+            CommandManager.InvalidateRequerySuggested();
+        }
 
         public LaserConfig Laser1 { get; }
         public LaserConfig Laser2 { get; }
@@ -185,13 +224,28 @@ namespace oovv_ads_control.ViewModels.Pages
             }
         }
 
+        /// <summary>仅表示解析通信跟踪中，不代表 PLC 正在雕刻。</summary>
         public bool IsRunning
         {
             get => _isRunning;
-            private set => SetField(ref _isRunning, value);
+            private set
+            {
+                if (SetField(ref _isRunning, value))
+                {
+                    OnPropertyChanged(nameof(ToggleEngraveText));
+                    OnPropertyChanged(nameof(HasBackgroundParsing));
+                    OnPropertyChanged(nameof(IsEditingEnabled));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
         }
 
-        public string ToggleEngraveText => IsRunning ? "■ 停止雕刻" : "▶ 开始雕刻";
+        public bool IsEditingEnabled => IsDirectMode && !IsRunning && !_modeService.IsModeSwitching;
+        public string ToggleEngraveText => IsRunning ? "解析进行中" : "▶ 开始雕刻";
+        public string ParseStatusText => _parseStatusText;
+        public string ParseDetailsText => _parseDetailsText;
+        public string LaserJobId => _laserJobId;
+        public ICommand ResumeParsingCommand { get; }
 
         /// <summary>底部抽屉（完整文件表）是否展开，对应原型 state.eng.drawer。</summary>
         public bool IsDrawerOpen
@@ -223,7 +277,7 @@ namespace oovv_ads_control.ViewModels.Pages
         public ICommand AddPauseRowCommand { get; }
         public ICommand DeleteRowCommand { get; }
 
-        /// <summary>底部常驻的"取消"，对应原型 engbottom 里的取消按钮。</summary>
+        /// <summary>独立取消解析命令，不等同于 PLC 停机。</summary>
         public ICommand CancelCommand { get; }
 
         public ICommand EditFileNameCommand { get; }
@@ -694,7 +748,7 @@ namespace oovv_ads_control.ViewModels.Pages
         // ==================== 提交前整表校验（Assets/雕刻文件表.md 第6节） ====================
 
         /// <summary>
-        /// 开始雕刻前跑一遍整表校验；不通过就 toast 第一条错误并拒绝开始。停止雕刻不需要校验。
+        /// 开始解析前复核文件表的既有分组规则；随后再冻结并严格校验当前单元。
         /// 这里只挑了螺旋一致性和双光组本身的两条硬规则复核——文档里 R1.1"缺配对"分支和 R6 暂停位置
         /// 在正常交互下已经被 R7/插入位置逻辑保证不会出现，文档自己也说这两条"保留作兜底"，
         /// 不在这里重复实现一遍不可达的分支。
@@ -733,26 +787,83 @@ namespace oovv_ads_control.ViewModels.Pages
             return errors;
         }
 
-        private void ToggleEngrave()
+        private async Task StartEngravingAsync()
         {
-            if (!IsRunning)
+            if (!IsDirectMode || _modeService.IsModeSwitching)
+                throw new InvalidOperationException("仅在直雕界面且未切换设备模式时允许开始解析。");
+            if (IsDirty)
+                throw new InvalidOperationException("文件表未保存，请先保存再开始雕刻。");
+            var errors = ValidateForSubmit();
+            if (errors.Count > 0)
+                throw new InvalidOperationException(errors[0]);
+            var rows = Files.Select(row => new EngravingLayer(row.FileName, row.X, row.Y, row.FocusStep,
+                row.Seamless, row.Interleave, row.Dx, row.Dy, row.Rpm, row.TwoLaser, (int)row.Laser,
+                row.PowerW, row.FreqKHz, row.PulseNs, row.Spiral, row.Pause)).ToArray();
+            var unit = EngravingUnit.Capture(rows, SelectedRow == null ? -1 : Files.IndexOf(SelectedRow));
+            if (!ConfirmDialog.Ask(Application.Current.MainWindow,
+                $"文件：{unit.Layers[0].FileName}\n模式：{(unit.Layers.Count == 2 ? "双光（同一文件）" : "单光")}\n\n"
+                + "本次只提交文件解析并保存结果，不启动 PLC，不启用激光。\n解析成功不等于设备雕刻完成。"))
+                return;
+            if (!IsDirectMode || _modeService.IsModeSwitching)
+                throw new InvalidOperationException("模式已变化，请重新确认任务。");
+            IsDrawerOpen = false;
+            _modeService.SetOperationActive(true);
+            try
             {
-                if (IsDirty)
-                {
-                    ShowToast("文件表未保存，请先保存再开始雕刻");
-                    return;
-                }
-
-                var errors = ValidateForSubmit();
-                if (errors.Count > 0)
-                {
-                    ShowToast(errors[0]);
-                    return;
-                }
+                await _laserWorkflow.StartAsync(unit);
             }
+            finally
+            {
+                _modeService.SetOperationActive(_laserWorkflow.Current.IsMonitoring);
+            }
+        }
 
-            IsRunning = !IsRunning;
-            OnPropertyChanged(nameof(ToggleEngraveText));
+        private async Task CancelParsingAsync()
+        {
+            if (!ConfirmDialog.Ask(Application.Current.MainWindow,
+                "确认请求取消当前解析？\n此操作不是急停，也不代表 PLC 或激光设备已停止。"))
+                return;
+            await _laserWorkflow.CancelAsync();
+            if (!_disposed)
+                ShowToast("取消请求已返回，以解析终态为准；不是设备停机确认");
+        }
+
+        private void OnLaserStatusChanged(object? sender, LaserWorkflowStatus status)
+        {
+            Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                if (!_disposed)
+                    ApplyLaserStatus(status);
+            });
+        }
+
+        private void ApplyLaserStatus(LaserWorkflowStatus status)
+        {
+            IsRunning = status.IsMonitoring;
+            _modeService.SetOperationActive(status.IsMonitoring);
+            SetField(ref _parseStatusText, status.Message, nameof(ParseStatusText));
+            SetField(ref _laserJobId, status.JobId, nameof(LaserJobId));
+            var snapshot = status.Snapshot;
+            var details = "未收到启动参数。";
+            if (snapshot != null)
+            {
+                var progress = snapshot.HasProgressPercent ? $"{snapshot.ProgressPercent}%" : "未提供";
+                var position = snapshot.HasParsedThroughCol ? snapshot.ParsedThroughCol.ToString() : "未提供";
+                details = $"最后已保存：进度 {progress} · 解析到列 {position} · 累计蛙跳 {snapshot.Leaps.Count} · v{snapshot.Revision}";
+                if (snapshot.InitialResult is { } initial)
+                    details += $"\n步进 {initial.AdvanceMm:G6} mm · 总列 {initial.TotalColumns} · 线速度 {initial.LineSpeedMps:G6} m/s"
+                        + $" · 图像 {initial.ImageWidthPx}×{initial.ImageHeightPx}";
+            }
+            SetField(ref _parseDetailsText, details, nameof(ParseDetailsText));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void HandleLaserError(Exception exception)
+        {
+            if (_disposed)
+                return;
+            SetField(ref _parseStatusText, "操作未完成：" + exception.Message + "（未下发 PLC）", nameof(ParseStatusText));
+            ShowToast(exception.Message);
         }
 
         // ==================== GVL.ADSData.CarveItem 订阅（变量表 V1.1 第 50-76 行，共 27 项） ====================
@@ -882,6 +993,8 @@ namespace oovv_ads_control.ViewModels.Pages
 
             Application.Current?.Dispatcher.BeginInvoke(() =>
             {
+                if (_disposed)
+                    return;
                 Laser1.Power = null;
                 Laser1.Freq = null;
                 Laser1.Pulse = null;
@@ -893,6 +1006,10 @@ namespace oovv_ads_control.ViewModels.Pages
 
         public override void Dispose()
         {
+            _disposed = true;
+            _laserWorkflow.StatusChanged -= OnLaserStatusChanged;
+            _modeService.Changed -= OnModeChanged;
+            Ceramic.Dispose();
             _statusRefreshTimer.Stop();
 
             _statusSubscription?.Dispose();

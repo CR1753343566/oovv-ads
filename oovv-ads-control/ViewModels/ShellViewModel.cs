@@ -10,6 +10,7 @@ using TwinCAT.Ads;
 using oovv_ads_control.Ads;
 using oovv_ads_control.Config;
 using oovv_ads_control.Services;
+using oovv_ads_control.Services.LaserProcessing;
 using oovv_ads_control.ViewModels.Pages;
 
 namespace oovv_ads_control.ViewModels
@@ -26,6 +27,8 @@ namespace oovv_ads_control.ViewModels
         private readonly AdsConnectionManager _connectionManager = new();
         private readonly PlcNotificationService _notificationService;
         private readonly PlcVariableService _variableService;
+        private readonly EngravingWorkflowService _laserWorkflow = new();
+        private readonly EngravingModeService _engravingMode = new();
         private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
         // 连接参数从 AppConfigService 加载（%LocalAppData%\oovv-ads-control\config\config.json），
@@ -102,9 +105,11 @@ namespace oovv_ads_control.ViewModels
             // 并在 App.xaml 里给 XxxViewModel 加一条 DataTemplate 指向 XxxView。
             // 顺序对应 Assets/本机HMI原型_1024x768.html 里的 NAV 数组——第一个即为进入首页后默认显示的页面。
             Pages.Add(new InitViewModel(_connectionManager, _notificationService, _variableService));
-            Pages.Add(new RollViewModel(_connectionManager, _notificationService, _variableService));
-            Pages.Add(new EngraveViewModel(_connectionManager, _notificationService, _variableService));
-            Pages.Add(new SettingsViewModel(_connectionManager, _notificationService, _variableService));
+            var roll = new RollViewModel(_connectionManager, _notificationService, _variableService);
+            Pages.Add(roll);
+            var ceramic = new CeramicEngraveViewModel(roll, _connectionManager);
+            Pages.Add(new EngraveViewModel(_connectionManager, _notificationService, _variableService, _laserWorkflow, _engravingMode, ceramic));
+            Pages.Add(new SettingsViewModel(_connectionManager, _notificationService, _variableService, _engravingMode));
             Pages.Add(new DebugViewModel(_connectionManager, _notificationService, _variableService));
             Pages.Add(new ServiceViewModel(_connectionManager, _notificationService, _variableService));
 
@@ -379,6 +384,7 @@ namespace oovv_ads_control.ViewModels
                     disposablePage.Dispose();
             }
 
+            _laserWorkflow.Dispose();
             _notificationService.Dispose();
             _variableService.Dispose();
             _connectionManager.Dispose();

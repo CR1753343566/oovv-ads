@@ -142,6 +142,10 @@ namespace oovv_ads_control.Config
     /// </summary>
     public sealed record AppState
     {
+        /// <summary>最后选择的本机界面模式，不作为设备模式确认。</summary>
+        public oovv_ads_control.Models.AdsData.CylinderModuleType EngravingUiMode { get; init; }
+            = oovv_ads_control.Models.AdsData.CylinderModuleType.Direct;
+
         public RollState Roll { get; init; } = new();
 
         public InitState Init { get; init; } = new();

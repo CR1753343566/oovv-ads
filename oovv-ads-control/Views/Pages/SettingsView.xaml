@@ -18,8 +18,7 @@
         （只能由 PLC 推送或 ToggleLaserAsync 乐观更新，不能被 ToggleButton 默认的点击自翻转行为直接改写），
         所以这里改用 Button + Command，视觉状态完全由 DataContext 的 bool 驱动，不依赖控件自身状态。
 
-        激光/版辊类型两个分组套一层 IsEnabled="{Binding Ready}"（GVL.ADSData.SystemSet.Ready），跟 Roll/Init
-        页"Ready=0 时命令置灰"的约定一致；语言和雕刻文件目录是本机功能，不受 PLC Ready 影响。
+        激光分组受 PLC Ready 门控；版辊类型另受切换等待与解析任务门控，离线允许仅切换本机界面。
     -->
     <UserControl.Resources>
         <Style x:Key="GroupTitleTextStyle" TargetType="TextBlock">
@@ -75,7 +74,7 @@
         -->
         <Style x:Key="SegmentButtonStyle" TargetType="Button">
             <Setter Property="MinWidth" Value="0" />
-            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="MinHeight" Value="48" />
             <Setter Property="Padding" Value="20,0" />
             <Setter Property="Margin" Value="2" />
             <Setter Property="FontSize" Value="14" />
@@ -92,6 +91,7 @@
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger>
                 <DataTrigger Binding="{Binding}" Value="True">
                     <Setter Property="Background" Value="{StaticResource CopperBrush}" />
                     <Setter Property="Foreground" Value="#1A0F06" />
@@ -142,7 +142,7 @@
     </UserControl.Resources>
 
     <Grid>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
             <StackPanel Margin="2,4,16,20">
 
                 <!-- ===== 版本信息 ===== -->
@@ -268,7 +268,7 @@
                         </Border>
                     </Grid>
 
-                    <Grid MinHeight="52" IsEnabled="{Binding Ready}">
+                    <Grid MinHeight="52" IsEnabled="{Binding CanSwitchMode}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="150" />
                             <ColumnDefinition Width="*" />
@@ -285,15 +285,10 @@
                                         <TextBlock Text="待做" FontSize="10" Foreground="{StaticResource WarnBrush}" Margin="6,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
-                                <Button Style="{StaticResource SegmentButtonStyle}"
+                                <Button Style="{StaticResource SegmentButtonStyle}" Content="陶瓷"
                                         DataContext="{Binding IsCylinderModuleCeramic}"
                                         Command="{Binding DataContext.SetCylinderModuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        CommandParameter="{x:Static adsData:CylinderModuleType.Ceramic}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="陶瓷" VerticalAlignment="Center" />
-                                        <TextBlock Text="待做" FontSize="10" Foreground="{StaticResource WarnBrush}" Margin="6,0,0,0" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
+                                        CommandParameter="{x:Static adsData:CylinderModuleType.Ceramic}" />
                                 <Button Style="{StaticResource SegmentButtonStyle}" Content="直雕"
                                         DataContext="{Binding IsCylinderModuleDirect}"
                                         Command="{Binding DataContext.SetCylinderModuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -301,6 +296,9 @@
                             </StackPanel>
                         </Border>
                     </Grid>
+                    <TextBlock Text="{Binding ModeStatusText}" Foreground="{StaticResource WarnBrush}" FontSize="12" TextWrapping="Wrap" Margin="150,10,0,0" />
+                    <TextBlock Text="在线：等待 PLC 确认后切换页面；离线：仅切换本机界面。解析任务进行中禁止切换。"
+                               Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="150,6,0,0" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

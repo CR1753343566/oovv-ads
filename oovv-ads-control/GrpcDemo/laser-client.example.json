@@ -1,0 +1,21 @@
+{
+  "Endpoint": "https://localhost:50051",
+  "CaCertificatePath": "",
+  "ClientCertificatePath": "",
+  "ClientPrivateKeyPath": "",
+  "CheckCertificateRevocation": true,
+  "CurveFilePath": "",
+  "EngraveType": "Direct",
+  "RollerDiameterMm": null,
+  "RollerFaceLengthMm": null,
+  "OffsetMm": null,
+  "EncoderLines": null,
+  "PreCouplingTurns": 0,
+  "LeapMinColumns": 0,
+  "NoiseEnabled": false,
+  "NoiseThreshold": 0,
+  "KeepParsedData": false,
+  "UnaryTimeoutSeconds": 5,
+  "StreamIdleTimeoutSeconds": 30,
+  "ReconnectAttempts": 5
+}

@@ -19,6 +19,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Grpc.Net.Client" Version="2.70.0" />
+    <PackageReference Include="Google.Protobuf" Version="3.29.5" />
+    <PackageReference Include="Grpc.Tools" Version="2.70.0" PrivateAssets="All" />
     <PackageReference Include="Beckhoff.TwinCAT.Ads" Version="7.0.292" />
     <PackageReference Include="Beckhoff.TwinCAT.Ads.Reactive" Version="7.*" />
     <PackageReference Include="System.Reactive" Version="6.1.0" />
@@ -27,5 +30,20 @@
     <PackageReference Include="Serilog.Sinks.File" Version="6.*" />
     <PackageReference Include="Serilog.Sinks.Debug" Version="3.*" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="..\grpc-engraving-demo\proto\laser_process_v1.2.proto"
+              ProtoRoot="..\grpc-engraving-demo\proto" GrpcServices="Client"
+              Link="GrpcDemo\proto\laser_process_v1.2.proto" />
+  </ItemGroup>
+
+  <!-- WPF 临时程序集早于 BeforeCompile；须提前生成并显式传入协议源文件。 -->
+  <Target Name="GenerateLaserProtocolForWpf"
+          BeforeTargets="MarkupCompilePass1;GenerateTemporaryTargetAssembly"
+          DependsOnTargets="Protobuf_Compile">
+    <ItemGroup>
+      <_GeneratedCodeFiles Include="@(Protobuf_ExpectedOutputs)" />
+    </ItemGroup>
+  </Target>
 
 </Project>
