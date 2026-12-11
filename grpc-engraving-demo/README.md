@@ -64,6 +64,19 @@ WatchJob  → SNAPSHOT（当前状态）
 .\.venv\Scripts\python.exe server.py --step-delay 12
 ```
 
+### 服务端调用日志
+
+直接启动 `server.py` 时默认以 INFO 输出全部六个 RPC 的访问日志，无需额外参数：
+
+- `method`：客户端调用的 RPC 名称。
+- `rpc_id`：本次服务进程内的调用编号，用于关联同一次请求、响应和流推送；不是作业 ID，重启后重新计数。
+- `phase=request/response/push/end`：收到调用、生成响应、生成流消息、流结束；异常另有 `phase=error`。
+- `peer`、`job_id`、`elapsed_ms`：对端地址、请求作业 ID、从本次调用开始计算的耗时。`GetCurrentJob` 等无 ID 请求在响应摘要中显示 `reply_job_id`。
+- 查询/订阅摘要：业务状态码及名称、作业状态、revision、可选进度、是否发布初始参数、累计蛙跳条数和解析水位。业务错误输出字段与说明；解析失败另输出 `job_error`。
+- `WatchJob`：记录每次 `SNAPSHOT / UPDATE / HEARTBEAT`，结束时输出 `reason` 与消息数。`terminal` 表示生成了终态消息，`business_error` 表示业务拒绝，`cancelled_or_closed` 表示取消/关闭，`server_error` 表示异常。这些日志不表示客户端或 PLC 已接收确认。
+
+正常调用使用 INFO；业务错误/失败快照使用 WARNING；未处理异常使用 ERROR 并保留堆栈。客户端提供的文本使用转义形式并限制长度，不输出完整请求、曲线内容、证书、私钥或认证 metadata。TLS 握手未通过时请求尚未进入 RPC 方法，此时查看 gRPC 自身的握手错误日志。
+
 ## 3. 客户端操作
 
 ```powershell
@@ -116,7 +129,21 @@ WatchJob  → SNAPSHOT（当前状态）
 
 ## 6. mTLS 与负例
 
-只监听回环地址，不提供明文或跳过证书/主机名校验的选项。两端 HTTP/2 keepalive 为 60 秒、ACK 超时 20 秒，仅有活跃 RPC 时启用；与应用心跳不是同一机制。
+默认启用 mTLS，与现有客户端兼容。可通过启动参数显式控制：
+
+```powershell
+# 启用 mTLS（默认行为；单独 --tls 也表示启用）
+.\.venv\Scripts\python.exe server.py --tls true --cert-dir certs
+
+# 关闭 TLS：明文 gRPC，不读取 cert-dir，不需要证书
+.\.venv\Scripts\python.exe server.py --tls false
+```
+
+`--tls` 接受 `true/false`、`1/0`、`on/off`，忽略大小写。服务端仍只监听回环地址；明文模式没有加密和客户端身份验证，仅用于本机调试，不会因证书错误自动降级为明文。
+
+**两端模式必须一致。** 原 `client.py` / `client_B.py` 保持不变，仍仅支持 mTLS；连接明文服务端请使用 `grpc-engraving-desktop`，在“连接设置”取消勾选“启用 TLS”，或使用其他明文 gRPC 客户端。TLS 模式不提供跳过证书/主机名校验的选项。
+
+两端 HTTP/2 keepalive 为 60 秒、ACK 超时 20 秒，仅有活跃 RPC 时启用；与应用心跳不是同一机制。
 
 ```powershell
 .\.venv\Scripts\python.exe client.py --file missing.mock.json

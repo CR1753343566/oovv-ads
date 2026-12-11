@@ -1,4 +1,4 @@
-"""新版异步 mTLS 服务端：内存作业管理及 WatchJob 推送。"""
+"""异步 gRPC 服务端：默认 mTLS，可显式关闭 TLS 用于本机明文调试。"""
 
 import argparse
 import asyncio
@@ -12,6 +12,7 @@ from demo_common import (
     grpc, load_pem, pb, rpc,
 )
 from job_manager import JobManager
+from rpc_logging import log_stream, log_unary
 
 
 LOGGER = logging.getLogger("laser-demo.server")
@@ -23,6 +24,7 @@ class LaserService(rpc.LaserProcessServicer):
         self.heartbeat_interval = heartbeat_interval
         self.progress_interval = progress_interval
 
+    @log_unary
     async def GetServerInfo(self, request, context):
         return pb.GetServerInfoReply(
             server_version="python-demo/1.2-simulation-only", api_version="1.2",
@@ -30,26 +32,29 @@ class LaserService(rpc.LaserProcessServicer):
             supported_image_formats=["laser-process-mock-v1 (NOT a real image format)"],
         )
 
+    @log_unary
     async def SubmitJob(self, request, context):
         try:
             snapshot = await self.manager.submit(request)
-            LOGGER.info("SubmitJob job_id=%s state=%s", request.job_id, pb.JobState.Name(snapshot.state))
             return pb.SubmitJobReply(status=snapshot.status, job_id=request.job_id, state=snapshot.state)
         except BusinessError as error:
             return pb.SubmitJobReply(status=error.status(), job_id=request.job_id)
 
+    @log_unary
     async def GetJob(self, request, context):
         try:
             return await self.manager.get(request.job_id)
         except BusinessError as error:
             return pb.GetJobReply(status=error.status(), job_id=request.job_id)
 
+    @log_unary
     async def GetCurrentJob(self, request, context):
         try:
             return await self.manager.get_current()
         except BusinessError as error:
             return pb.GetJobReply(status=error.status())
 
+    @log_unary
     async def CancelJob(self, request, context):
         try:
             snapshot = await self.manager.cancel_job(request.job_id)
@@ -57,6 +62,7 @@ class LaserService(rpc.LaserProcessServicer):
         except BusinessError as error:
             return pb.CancelJobReply(status=error.status())
 
+    @log_stream
     async def WatchJob(self, request, context):
         subscription = None
         try:
@@ -109,34 +115,39 @@ class LaserService(rpc.LaserProcessServicer):
 
 def create_server(cert_dir, data_dir, host="127.0.0.1", port=50051, step_delay=0.4,
                   heartbeat_interval=10, progress_interval=0.5, max_watchers=32,
-                  service_factory=LaserService):
+                  service_factory=LaserService, tls=True):
     for value in (step_delay, heartbeat_interval, progress_interval):
         if not math.isfinite(value) or value <= 0:
             raise ValueError("模拟间隔、心跳及进度窗口必须为有限正数。")
     if heartbeat_interval < progress_interval:
         raise ValueError("心跳间隔不能小于进度窗口。")
-    cert_dir = Path(cert_dir)
-    credentials = grpc.ssl_server_credentials(
-        [(load_pem(cert_dir / "server.key"), load_pem(cert_dir / "server.crt"))],
-        root_certificates=load_pem(cert_dir / "ca.crt"), require_client_auth=True,
-    )
+    credentials = None
+    if tls:
+        cert_dir = Path(cert_dir)
+        credentials = grpc.ssl_server_credentials(
+            [(load_pem(cert_dir / "server.key"), load_pem(cert_dir / "server.crt"))],
+            root_certificates=load_pem(cert_dir / "ca.crt"), require_client_auth=True,
+        )
     manager = JobManager(data_dir, step_delay, max_watchers)
     server = grpc.aio.server(options=SERVER_OPTIONS)
     rpc.add_LaserProcessServicer_to_server(service_factory(manager, heartbeat_interval, progress_interval), server)
     address = "[{}]:{}".format(host, port) if ":" in host else "{}:{}".format(host, port)
-    bound_port = server.add_secure_port(address, credentials)
+    bound_port = server.add_secure_port(address, credentials) if tls else server.add_insecure_port(address)
     if not bound_port:
-        raise ValueError("无法绑定安全监听地址：" + address)
+        raise ValueError("无法绑定监听地址：" + address)
     return server, manager, bound_port
 
 
 async def serve(args):
     server, manager, port = create_server(
-        args.cert_dir, args.data_dir, args.host, args.port, args.step_delay
+        args.cert_dir, args.data_dir, args.host, args.port, args.step_delay, tls=args.tls
     )
     try:
         await server.start()
-        LOGGER.info("mTLS %s:%s；协议 1.2；累计全量推送；仅保留当前一条作业记录。", args.host, port)
+        LOGGER.info("%s %s:%s；协议 1.2；累计全量推送；仅保留当前一条作业记录。",
+                    "mTLS" if args.tls else "明文 gRPC", args.host, port)
+        if not args.tls:
+            LOGGER.warning("TLS 已关闭：通信不加密、不验证客户端身份，仅用于本机调试；cert-dir 被忽略。")
         LOGGER.info("仅模拟：不连接 PLC、不控制激光。Ctrl+C 停止服务。")
         await server.wait_for_termination()
     finally:
@@ -144,11 +155,23 @@ async def serve(args):
         await manager.shutdown()
 
 
+def parse_tls(value):
+    normalized = value.lower()
+    if normalized in ("true", "1", "on"):
+        return True
+    if normalized in ("false", "0", "off"):
+        return False
+    raise argparse.ArgumentTypeError("tls 必须为 true/false、1/0 或 on/off。")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")
     parser.add_argument("--port", type=int, default=50051)
-    parser.add_argument("--cert-dir", type=Path, default=BASE_DIR / "certs")
+    parser.add_argument("--tls", type=parse_tls, nargs="?", const=True, default=True,
+                        metavar="true|false", help="是否启用 mTLS，默认 true；false 为明文 gRPC，仅供本机调试")
+    parser.add_argument("--cert-dir", type=Path, default=BASE_DIR / "certs",
+                        help="mTLS 证书目录；--tls false 时不读取")
     parser.add_argument("--data-dir", type=Path, default=BASE_DIR / "server_files")
     parser.add_argument("--step-delay", type=float, default=12, help="每阶段模拟等待秒数；设为 12 可观察 10 秒心跳")
     args = parser.parse_args()
